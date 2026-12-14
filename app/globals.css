@@ -1,0 +1,200 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Pixel Art Studio theme
+ * ----------------------
+ * Dark by default. Deep "CRT at night" surfaces, a warm amber primary, a mint
+ * secondary and a hot magenta accent. Corners are square on purpose and the
+ * small radii owe themselves to the chunky pixel grid.
+ */
+:root {
+  --radius: 0.125rem;
+  --radius-sm: 0rem;
+  --radius-md: 0.125rem;
+  --radius-lg: 0.25rem;
+  --radius-xl: 0.375rem;
+
+  --background: oklch(0.17 0.02 265);
+  --foreground: oklch(0.95 0.01 265);
+  --card: oklch(0.21 0.022 265);
+  --card-foreground: oklch(0.95 0.01 265);
+  --popover: oklch(0.21 0.022 265);
+  --popover-foreground: oklch(0.95 0.01 265);
+  --primary: oklch(0.79 0.16 78);
+  --primary-foreground: oklch(0.17 0.03 78);
+  --secondary: oklch(0.76 0.15 175);
+  --secondary-foreground: oklch(0.17 0.03 175);
+  --muted: oklch(0.24 0.02 265);
+  --muted-foreground: oklch(0.7 0.02 265);
+  --accent: oklch(0.69 0.23 340);
+  --accent-foreground: oklch(0.98 0.01 340);
+  --destructive: oklch(0.65 0.22 25);
+  --border: oklch(0.32 0.025 265);
+  --input: oklch(0.27 0.025 265);
+  --ring: oklch(0.79 0.16 78);
+
+  --sidebar: oklch(0.14 0.02 265);
+  --sidebar-foreground: oklch(0.93 0.01 265);
+  --sidebar-primary: oklch(0.79 0.16 78);
+  --sidebar-primary-foreground: oklch(0.17 0.03 78);
+  --sidebar-accent: oklch(0.77 0.01 265 / 12%);
+  --sidebar-accent-foreground: oklch(0.95 0.01 265);
+  --sidebar-border: oklch(0.6 0.2 340 / 15%);
+  --sidebar-ring: oklch(0.79 0.16 78);
+
+  --pixel-grid: rgb(255 255 255 / 0.02);
+  --pixel-glow: oklch(0.79 0.16 78 / 0.16);
+}
+
+/*
+ * Light is a courtesy palette for the "Light" / "System" theme options; the
+ * studio is designed dark-first.
+ */
+.light {
+  --background: oklch(0.97 0.005 265);
+  --foreground: oklch(0.2 0.02 265);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.2 0.02 265);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.2 0.02 265);
+  --primary: oklch(0.62 0.16 62);
+  --primary-foreground: oklch(0.99 0.005 62);
+  --secondary: oklch(0.55 0.12 175);
+  --secondary-foreground: oklch(0.99 0.005 175);
+  --muted: oklch(0.93 0.005 265);
+  --muted-foreground: oklch(0.48 0.02 265);
+  --accent: oklch(0.6 0.21 340);
+  --accent-foreground: oklch(0.99 0.005 340);
+  --destructive: oklch(0.58 0.22 25);
+  --border: oklch(0.88 0.008 265);
+  --input: oklch(0.9 0.008 265);
+  --ring: oklch(0.62 0.16 62);
+
+  --sidebar: oklch(0.95 0.006 265);
+  --sidebar-foreground: oklch(0.24 0.02 265);
+  --sidebar-primary: oklch(0.62 0.16 62);
+  --sidebar-primary-foreground: oklch(0.99 0.005 62);
+  --sidebar-accent: oklch(0.24 0.02 265 / 8%);
+  --sidebar-accent-foreground: oklch(0.2 0.02 265);
+  --sidebar-border: oklch(0.6 0.2 340 / 18%);
+  --sidebar-ring: oklch(0.62 0.16 62);
+
+  --pixel-grid: rgb(0 0 0 / 0.03);
+  --pixel-glow: oklch(0.62 0.16 62 / 0.12);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --font-sans: var(--font-mono);
+  --font-mono: var(--font-mono);
+  --font-pixel: var(--font-pixel);
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    /* 2px pixel grid over a soft top glow. */
+    background-image:
+      radial-gradient(
+        ellipse 80% 50% at 50% -10%,
+        var(--pixel-glow),
+        transparent
+      ),
+      linear-gradient(to right, var(--pixel-grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--pixel-grid) 1px, transparent 1px);
+    background-size:
+      100% 100%,
+      8px 8px,
+      8px 8px;
+  }
+
+  ::selection {
+    @apply bg-primary text-primary-foreground;
+  }
+
+  /* Faux pixel text: the 2P font needs generous line-height to breathe. */
+  .font-pixel {
+    line-height: 1.75;
+    letter-spacing: 0;
+  }
+}
+
+@layer components {
+  /* Hard, offset "pixel" shadow that snaps on hover. */
+  .pixel-shadow {
+    box-shadow: 4px 4px 0 0 var(--color-border);
+  }
+
+  .pixel-shadow-primary {
+    box-shadow: 4px 4px 0 0
+      color-mix(in oklch, var(--color-primary) 45%, transparent);
+  }
+
+  /* Dithered "transparency" used by decorative blocks. */
+  .pixel-dither {
+    background-image:
+      linear-gradient(45deg, var(--color-border) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--color-border) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--color-border) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--color-border) 75%);
+    background-size: 4px 4px;
+  }
+
+  /* Marching twinkle for decorative sprites. */
+  .pixel-blink {
+    animation: pixel-blink 2.4s steps(1, end) infinite;
+  }
+}
+
+@keyframes pixel-blink {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}

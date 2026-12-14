@@ -1,0 +1,71 @@
+// Prisma schema for Pixel Art Studio.
+//
+// Local development uses SQLite. To migrate to Supabase/Postgres later only the
+// `provider` and `env("DATABASE_URL")` below need to change; models deliberately
+// avoid SQLite-only features (no enums, no native arrays, no generated columns).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String    @id @default(cuid())
+  email     String    @unique
+  credits   Int       @default(40)
+  createdAt DateTime  @default(now())
+  projects  Project[]
+}
+
+model Project {
+  id              String      @id @default(cuid())
+  name            String
+  styleReference  String?
+  userId          String
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  characters      Character[]
+  createdAt       DateTime    @default(now())
+
+  @@index([userId])
+}
+
+model Character {
+  id        String  @id @default(cuid())
+  name      String
+  prompt    String
+  size      Int     @default(32)
+  palette   String  @default("PICO-8")
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assets    Asset[]
+  createdAt DateTime @default(now())
+
+  @@index([projectId])
+}
+
+model Asset {
+  id             String    @id @default(cuid())
+  // character | animation | tileset | vfx
+  type           String
+  imageUrl       String
+  spriteSheetUrl String?
+  jsonData       String?
+  characterId    String?
+  character      Character? @relation(fields: [characterId], references: [id], onDelete: SetNull)
+  createdAt      DateTime  @default(now())
+
+  @@index([characterId])
+}
+
+model Generation {
+  id        String   @id @default(cuid())
+  prompt    String
+  model     String   @default("mock")
+  cost      Int      @default(1)
+  status    String   @default("done")
+  createdAt DateTime @default(now())
+}
