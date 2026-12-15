@@ -10,6 +10,8 @@ Repo: pixel_art_studio | Location: C:\Users\user\Documents\pixel_art_studio
 Phase 1 MVP: 5/7 tasks DONE.
 DONE: Setup Next.js, Design DB, Generate Character page, Credits system, Mock generation
 DONE: Git repo initialized, commit 8bc21d3, AGENTS.md / CLAUDE.md / .cursor/rules/memory.mdc created, .env NOT committed, .gitignore fixed for .env + *.db, stray prisma/prisma/dev.db deleted
+DONE: Git remote renamed to origin -> https://github.com/nidal1/pixel_art_studio.git
+DONE: Fixed prisma.config.ts path: datasource.url file:./dev.db so CLI + app use same prisma/dev.db, no more prisma/prisma/dev.db duplicate
 DOING: Connect Muse Image API
 TODO: Post-processing, Export PNG + Sprite Sheet + JSON, Enhance
 
