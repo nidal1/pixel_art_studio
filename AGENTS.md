@@ -5,13 +5,13 @@
 PixelLab clone: Web App that generates pixel-art game assets with AI for indie game devs.
 Repo: pixel_art_studio | Location: C:\Users\user\Documents\pixel_art_studio
 
-## Current State - UPDATED 2026-12-15
+## Current State - UPDATED 2026-12-16
 
 Phase 1 MVP: 5/7 tasks DONE.
 DONE: Setup Next.js, Design DB, Generate Character page, Credits system, Mock generation
 DONE: Git repo initialized, commit 8bc21d3, AGENTS.md / CLAUDE.md / .cursor/rules/memory.mdc created, .env NOT committed, .gitignore fixed for .env + *.db, stray prisma/prisma/dev.db deleted
 DONE: Git remote renamed to origin -> https://github.com/nidal1/pixel_art_studio.git
-DONE: Fixed prisma.config.ts path: datasource.url file:./dev.db so CLI + app use same prisma/dev.db, no more prisma/prisma/dev.db duplicate
+DONE: Fixed prisma.config.ts: when DATABASE_URL unset, CLI gets absolute path file:<project>/prisma/dev.db via path.join(process.cwd(), 'prisma', 'dev.db'). Prisma 6.19.3 ignores config datasource.url and reads env DATABASE_URL, and relative file: URLs resolve from CWD, which caused prisma/prisma/dev.db duplicate. .env keeps file:./prisma/dev.db for app runtime.
 DOING: Connect Muse Image API
 TODO: Post-processing, Export PNG + Sprite Sheet + JSON, Enhance
 

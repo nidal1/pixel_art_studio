@@ -11,11 +11,11 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "typecheck:scripts": "tsc --noEmit -p tsconfig.scripts.json",
-    "db:generate": "prisma generate",
-    "db:push": "prisma db push",
-    "db:migrate": "prisma migrate dev",
-    "db:seed": "prisma db seed",
-    "db:studio": "prisma studio"
+    "db:generate": "node scripts/prisma-env.mjs generate",
+    "db:push": "node scripts/prisma-env.mjs db push",
+    "db:migrate": "node scripts/prisma-env.mjs migrate dev",
+    "db:seed": "node scripts/prisma-env.mjs db seed",
+    "db:studio": "node scripts/prisma-env.mjs studio"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
