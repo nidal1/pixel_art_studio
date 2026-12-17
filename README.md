@@ -50,10 +50,10 @@ project-local cache: `npm_config_cache=./.npm-cache npm install`.
 
 ```bash
 npm run db:generate   # regenerate the client after changing schema.prisma
-npm run db:migrate    # prisma migrate dev — create/apply a migration
-npm run db:push       # prisma db push — sync without a migration (prototyping)
-npm run db:seed       # prisma db seed — idempotent seed data
-npm run db:studio     # prisma studio — browse the data in a browser UI
+npm run db:migrate    # prisma migrate dev - create/apply a migration
+npm run db:push       # prisma db push - sync without a migration (prototyping)
+npm run db:seed       # prisma db seed - idempotent seed data
+npm run db:studio     # prisma studio - browse the data in a browser UI
 ```
 
 Models: `User` → `Project` → `Character` → `Asset`, plus `Generation` records the
@@ -72,12 +72,44 @@ guarded credit decrement that behaves the same on both engines.
 
 ### API
 
-`POST /api/generate/character` — body `{ "prompt": string, "size": 32 | 64,
+`POST /api/generate/character` - body `{ "prompt": string, "size": 32 | 64,
 "palette": "PICO-8" | "SWEETIE-16" | "Custom", "projectId"?: string }` (the
 project defaults to the most recent one). Returns `201` with `{ imageUrl,
 creditsLeft, ... }`; `400` invalid input, `402` out of credits, `404` unknown
 project, `503` when the database has not been seeded. Swapping the mock for a
 real provider only means replacing the placeholder asset in `lib/generation.ts`.
+
+### Enhance with AI (optional)
+
+The prompt field has an **Enhance with AI** button that asks Claude to rewrite your
+short idea into one detailed pixel-art prompt. It is completely optional: ignore it
+and Generate works exactly as before.
+
+- **Free**: no credits are charged, and no `Generation` / `Character` / `Asset` rows
+  are written. It only rewrites text.
+- **Text only**: Claude does _not_ generate images. Image generation is still the
+  mock sprite (`public/placeholder-sprite.svg`); fal.ai / PixelLab come later.
+- **Server only**: the key is read in `lib/ai-config.ts` and used by
+  `lib/claude-enhance.ts` from the route handler. It is never sent to the browser.
+
+Enable it by adding your key to `.env`:
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-...
+ANTHROPIC_MODEL=claude-haiku-4-5   # optional; cheapest sensible default
+```
+
+Restart `npm run dev` afterwards. Without a key the button stays disabled and shows
+`Add ANTHROPIC_API_KEY in .env to enable Enhance with AI`; with a bad key it shows
+`Enhance failed, you can still use your original prompt` and keeps your text.
+
+Flow: type a prompt -> **Enhance with AI** -> preview card (`AI Suggestion:`) ->
+**Use this prompt** replaces the textarea, **Keep original** discards it.
+
+`POST /api/enhance-prompt` - body `{ "prompt": string, "size": 32 | 64,
+"palette": "PICO-8" | "SWEETIE-16" | "Custom" }` (prompt 3-500 chars). Returns `200`
+with `{ original, enhanced, model }`; `400` invalid input, `502` provider failure,
+`503` `{ error, isConfigured: false }` when `ANTHROPIC_API_KEY` is missing.
 
 ## Project structure
 
@@ -87,7 +119,6 @@ app/
   globals.css             Tailwind v4 import + design tokens + pixel helpers
   page.tsx                Minimal landing page
   not-found.tsx           404
-  placeholder-sprite.svg  Mock image returned by the generate API
   (auth)/                 Authentication route group
     layout.tsx            Centered card layout
     login/page.tsx        Placeholder sign-in form
@@ -102,6 +133,9 @@ app/
   api/
     health/route.ts       GET /api/health
     generate/character/route.ts  POST /api/generate/character (mock)
+    enhance-prompt/route.ts      POST /api/enhance-prompt (Claude, free)
+public/
+  placeholder-sprite.svg  Mock image returned by the generate API
 components/
   ui/                     shadcn/ui primitives
   dashboard/              Sidebar, header, page chrome, generate form
@@ -119,6 +153,10 @@ lib/
   credits.ts              Credit costs and the dev user id
   queries.ts              Read helpers for server components
   placeholder-sprite.tsx  Inline SVG sprite shown for mock assets
+scripts
+  prisma-env.mjs          db:* wrapper: loads .env, absolutises the SQLite URL
+scripts/
+  prisma-env.mjs          db:* wrapper: loads .env, absolutises the SQLite URL
 prisma/
   schema.prisma           Data model
   migrations/             SQL migrations (committed)
@@ -141,7 +179,7 @@ and `text-sidebar-foreground` work out of the box.
 
 Pixel-art touches:
 
-- `font-pixel` — Press Start 2P for headings/labels; body copy uses JetBrains Mono
+- `font-pixel` - Press Start 2P for headings/labels; body copy uses JetBrains Mono
 - square-ish radii (`--radius: 0.125rem`) for chunky corners
 - 8px pixel grid + top glow painted on `<body>`
 - helpers: `.pixel-shadow`, `.pixel-shadow-primary`, `.pixel-dither`, `.pixel-blink`
@@ -161,6 +199,8 @@ npx shadcn@latest add <component>
 Copy `.env.example` to `.env.local` when you need secrets. Environment files
 other than the example are git-ignored.
 
-| Variable       | Used by      | Notes                                                    |
-| -------------- | ------------ | -------------------------------------------------------- |
-| `DATABASE_URL` | Next, Prisma | `file:./prisma/dev.db` locally; a Postgres URL on deploy |
+| Variable            | Used by         | Notes                                                    |
+| ------------------- | --------------- | -------------------------------------------------------- |
+| `DATABASE_URL`      | Next, Prisma    | `file:./prisma/dev.db` locally; a Postgres URL on deploy |
+| `ANTHROPIC_API_KEY` | Enhance with AI | Optional. Prompt rewriting only, never images            |
+| `ANTHROPIC_MODEL`   | Enhance with AI | Optional. Defaults to `claude-haiku-4-5`                 |

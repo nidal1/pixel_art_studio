@@ -10,8 +10,14 @@ export const CHARACTER_PALETTES = ["PICO-8", "SWEETIE-16", "Custom"] as const;
 export type CharacterSize = (typeof CHARACTER_SIZES)[number];
 export type CharacterPalette = (typeof CHARACTER_PALETTES)[number];
 
-/** Stand-in sprite until a real image pipeline exists. */
-export const PLACEHOLDER_SPRITE = "/placeholder-sprite.png";
+/**
+ * Stand-in sprite until a real image pipeline exists.
+ *
+ * Lives in `public/`, which Next serves verbatim from the site root. (Files
+ * under `app/` are route modules, not static assets, so an `app/*.svg` was never
+ * reachable over HTTP - that is what made the mock image 404.)
+ */
+export const PLACEHOLDER_SPRITE = "/placeholder-sprite.svg";
 
 export type MockGenerationResult = {
   imageUrl: string;

@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { CoinsIcon, SparklesIcon } from "lucide-react";
+import { CoinsIcon, SparklesIcon, WandSparklesIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -30,6 +31,15 @@ type GenerateResponse = {
   palette: string;
 };
 
+/** Shape of a successful POST /api/enhance-prompt response. */
+type EnhanceResponse = {
+  original: string;
+  enhanced: string;
+  model: string;
+};
+
+type EnhanceState = "idle" | "loading" | "preview";
+
 const selectClasses =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 dark:bg-input/30";
 
@@ -50,6 +60,82 @@ export function GenerateCharacterForm({
   const [result, setResult] = React.useState<GenerateResponse | null>(null);
   const [creditsLeft, setCreditsLeft] = React.useState<number>(initialCredits);
   const [error, setError] = React.useState<string | null>(null);
+
+  // "Enhance with AI" is optional extra help for the prompt field: Claude only
+  // rewrites the text. It never charges credits and never generates an image.
+  const [enhanceState, setEnhanceState] = React.useState<EnhanceState>("idle");
+  const [suggestion, setSuggestion] = React.useState<EnhanceResponse | null>(
+    null,
+  );
+  const [enhanceNotice, setEnhanceNotice] = React.useState<string | null>(null);
+  const [enhanceUnavailable, setEnhanceUnavailable] = React.useState(false);
+
+  async function handleEnhance() {
+    if (!prompt.trim() || enhanceState === "loading") return;
+
+    setEnhanceState("loading");
+    setEnhanceNotice(null);
+    setSuggestion(null);
+
+    try {
+      const response = await fetch("/api/enhance-prompt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, size, palette }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as
+        (EnhanceResponse & { error?: string; isConfigured?: boolean }) | null;
+
+      if (response.status === 503) {
+        setEnhanceUnavailable(true);
+        setEnhanceNotice(
+          "Add ANTHROPIC_API_KEY in .env to enable Enhance with AI",
+        );
+        setEnhanceState("idle");
+        return;
+      }
+
+      if (!response.ok || !payload?.enhanced) {
+        setEnhanceState("idle");
+        setEnhanceNotice(
+          response.status === 400 && payload?.error
+            ? `${payload.error} You can still use your original prompt.`
+            : "Enhance failed, you can still use your original prompt",
+        );
+        return;
+      }
+
+      setSuggestion(payload);
+      setEnhanceState("preview");
+    } catch {
+      setEnhanceState("idle");
+      setEnhanceNotice(
+        "Enhance failed, you can still use your original prompt",
+      );
+    }
+  }
+
+  function handleUseSuggestion() {
+    if (suggestion) setPrompt(suggestion.enhanced);
+    setSuggestion(null);
+    setEnhanceState("idle");
+    setEnhanceNotice(null);
+  }
+
+  function handleKeepOriginal() {
+    setSuggestion(null);
+    setEnhanceState("idle");
+    setEnhanceNotice(null);
+  }
+
+  function handlePromptChange(event: React.ChangeEvent<HTMLInputElement>) {
+    setPrompt(event.target.value);
+    // A suggestion for stale text is misleading; drop it as soon as the user types.
+    setSuggestion(null);
+    setEnhanceState("idle");
+    setEnhanceNotice(null);
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -93,6 +179,8 @@ export function GenerateCharacterForm({
     }
   }
 
+  const isEnhancing = enhanceState === "loading";
+
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       <div className="space-y-2">
@@ -100,13 +188,61 @@ export function GenerateCharacterForm({
         <Input
           id="prompt"
           value={prompt}
-          onChange={(event) => setPrompt(event.target.value)}
+          onChange={handlePromptChange}
           placeholder="white hair boy with lightning power"
           maxLength={1000}
           required
           autoComplete="off"
         />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleEnhance}
+            disabled={
+              isEnhancing || enhanceUnavailable || isPending || !prompt.trim()
+            }
+          >
+            <WandSparklesIcon />
+            {isEnhancing ? "Enhancing…" : "Enhance with AI"}
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            Optional · free · no credits
+          </span>
+        </div>
       </div>
+
+      {suggestion ? (
+        <Card className="gap-3 py-4">
+          <CardContent className="space-y-3 px-4 text-sm">
+            <p className="font-pixel text-[10px] text-primary">
+              AI Suggestion:
+            </p>
+            <p className="leading-relaxed">{suggestion.enhanced}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" onClick={handleUseSuggestion}>
+                Use this prompt
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={handleKeepOriginal}
+              >
+                Keep original
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                {suggestion.model}
+              </span>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {enhanceNotice ? (
+        <p className="text-xs text-muted-foreground">{enhanceNotice}</p>
+      ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2">
