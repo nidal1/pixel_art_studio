@@ -37,8 +37,8 @@ export default async function CanvasPage() {
             GENERATE CHARACTER
           </CardTitle>
           <CardDescription>
-            Describe a character and the studio mocks a sprite for it. Each run
-            costs {CREDITS.generationCost} credit.
+            Describe a character, PixelLab generates a pixel sprite for it. Each
+            run costs {CREDITS.generationCost} credit.
           </CardDescription>
         </CardHeader>
         <CardContent>

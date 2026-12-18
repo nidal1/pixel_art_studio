@@ -2,7 +2,7 @@ import {
   CHARACTER_PALETTES,
   CHARACTER_SIZES,
   GenerationError,
-  generateMockCharacter,
+  generateCharacter,
   type CharacterPalette,
   type CharacterSize,
 } from "@/lib/generation";
@@ -12,8 +12,9 @@ import {
  *
  * Body: { prompt: string, size: 16 | 32 | 64, palette: "PICO-8" | "SWEETIE-16" | "Custom", projectId?: string }
  *
- * Mock implementation: charges one credit (as the dev user) and stores a
- * Generation + Character + Asset row. No external AI call yet.
+ * Uses PixelLab PixFlux when PIXELLAB_API_KEY is set and falls back to the mock
+ * sprite when it is not. One credit is charged only after the image exists:
+ * a provider failure returns 502 and leaves credits + rows untouched.
  */
 export async function POST(request: Request) {
   let body: unknown;
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await generateMockCharacter({
+    const result = await generateCharacter({
       prompt,
       size: size as CharacterSize,
       palette: palette as CharacterPalette,

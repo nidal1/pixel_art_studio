@@ -53,7 +53,7 @@ export default async function DashboardPage() {
     {
       label: "Credits",
       value: String(user.credits),
-      hint: "1 credit per mock generation",
+      hint: "1 credit per generation",
       icon: SparklesIcon,
     },
   ];

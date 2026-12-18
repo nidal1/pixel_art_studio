@@ -5,7 +5,7 @@ import {
   CHARACTER_SIZES,
   type CharacterPalette,
   type CharacterSize,
-} from "@/lib/generation";
+} from "@/lib/character-options";
 
 /** No caching, no credits, no DB writes: a pure prompt rewrite. */
 export const dynamic = "force-dynamic";

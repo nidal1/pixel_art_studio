@@ -1,17 +1,26 @@
+import {
+  CHARACTER_PALETTES,
+  CHARACTER_SIZES,
+  type CharacterPalette,
+  type CharacterSize,
+} from "@/lib/character-options";
 import { CREDITS } from "@/lib/credits";
+import { isPixelLabConfigured, PIXELLAB_MODEL } from "@/lib/pixellab-config";
+import {
+  generatePixelArt,
+  PixelLabError,
+  type PixelLabUsage,
+} from "@/lib/pixellab";
 import { prisma } from "@/lib/prisma";
 
-/** Character sizes the mock generator accepts (pixels). */
-export const CHARACTER_SIZES = [16, 32, 64] as const;
-
-/** Palettes the mock generator accepts. Stored as plain strings in SQLite. */
-export const CHARACTER_PALETTES = ["PICO-8", "SWEETIE-16", "Custom"] as const;
-
-export type CharacterSize = (typeof CHARACTER_SIZES)[number];
-export type CharacterPalette = (typeof CHARACTER_PALETTES)[number];
+// Re-exported so existing server-side imports keep working; the shared option
+// lists live in `lib/character-options.ts` because the client form needs them
+// without pulling Prisma or the PixelLab client into the browser bundle.
+export { CHARACTER_PALETTES, CHARACTER_SIZES };
+export type { CharacterPalette, CharacterSize };
 
 /**
- * Stand-in sprite until a real image pipeline exists.
+ * Stand-in sprite used when no image provider is configured.
  *
  * Lives in `public/`, which Next serves verbatim from the site root. (Files
  * under `app/` are route modules, not static assets, so an `app/*.svg` was never
@@ -19,7 +28,13 @@ export type CharacterPalette = (typeof CHARACTER_PALETTES)[number];
  */
 export const PLACEHOLDER_SPRITE = "/placeholder-sprite.svg";
 
-export type MockGenerationResult = {
+/** The only message the API returns when a paid provider call fails. */
+export const GENERATION_FAILED_MESSAGE =
+  "Image generation failed, credits not charged";
+
+export type ImageProvider = "pixellab" | "mock";
+
+export type GenerationResult = {
   imageUrl: string;
   creditsLeft: number;
   characterId: string;
@@ -29,6 +44,9 @@ export type MockGenerationResult = {
   projectName: string;
   size: CharacterSize;
   palette: CharacterPalette;
+  provider: ImageProvider;
+  /** PixelLab billing for this call, when the API reports it. Never a secret. */
+  providerUsage?: PixelLabUsage;
 };
 
 export class GenerationError extends Error {
@@ -87,15 +105,63 @@ async function resolveProjectId(userId: string, projectId?: string) {
 }
 
 /**
- * Mock character generation: charges one credit, records the generation, and
- * stores the returned sprite as an asset linked to a new character. No AI call.
+ * Produce the image BEFORE any database write, so a provider failure costs the
+ * user nothing: no credit decrement and no Generation / Character / Asset rows.
+ *
+ * With PIXELLAB_API_KEY set the sprite comes from PixFlux and is stored as a
+ * data URL (MVP storage - no object store yet). Without a key the mock sprite
+ * is used, exactly as before.
  */
-export async function generateMockCharacter(input: {
+async function createImage(input: {
+  prompt: string;
+  size: CharacterSize;
+  palette: CharacterPalette;
+}): Promise<{
+  imageUrl: string;
+  provider: ImageProvider;
+  model: string;
+  providerUsage?: PixelLabUsage;
+}> {
+  if (!isPixelLabConfigured()) {
+    return { imageUrl: PLACEHOLDER_SPRITE, provider: "mock", model: "mock" };
+  }
+
+  try {
+    const image = await generatePixelArt({
+      prompt: input.prompt,
+      size: input.size,
+      palette: input.palette,
+    });
+
+    return {
+      imageUrl: `data:${image.mimeType};base64,${image.imageBase64}`,
+      provider: "pixellab",
+      model: PIXELLAB_MODEL,
+      ...(image.usage ? { providerUsage: image.usage } : {}),
+    };
+  } catch (error) {
+    if (error instanceof PixelLabError) {
+      // Kind + status only: never the key, never the prompt, never the body.
+      console.error(
+        `PixelLab generation failed: ${error.kind}${error.status ? ` (${error.status})` : ""}`,
+      );
+      throw new GenerationError(502, GENERATION_FAILED_MESSAGE);
+    }
+    throw error;
+  }
+}
+
+/**
+ * Generate a character: one credit, one Generation + Character + Asset row, and
+ * either a real PixFlux sprite or the mock. Credits are charged only after the
+ * image exists, inside the same transaction that writes the rows.
+ */
+export async function generateCharacter(input: {
   prompt: string;
   size: CharacterSize;
   palette: CharacterPalette;
   projectId?: string;
-}): Promise<MockGenerationResult> {
+}): Promise<GenerationResult> {
   const prompt = input.prompt.trim();
   if (!prompt) throw new GenerationError(400, "Prompt is required.");
   if (prompt.length > 1000) {
@@ -108,6 +174,13 @@ export async function generateMockCharacter(input: {
   }
 
   const project = await resolveProjectId(user.id, input.projectId);
+
+  // Paid provider call first: if it throws, nothing has been charged or written.
+  const image = await createImage({
+    prompt,
+    size: input.size,
+    palette: input.palette,
+  });
 
   // Placeholder UI has no character name field; derive a short one from the prompt.
   const name = prompt.split(/\s+/).slice(0, 4).join(" ").slice(0, 60);
@@ -136,7 +209,7 @@ export async function generateMockCharacter(input: {
     const generation = await tx.generation.create({
       data: {
         prompt,
-        model: "mock",
+        model: image.model,
         cost: CREDITS.generationCost,
         status: "done",
       },
@@ -155,7 +228,7 @@ export async function generateMockCharacter(input: {
     const asset = await tx.asset.create({
       data: {
         type: "character",
-        imageUrl: PLACEHOLDER_SPRITE,
+        imageUrl: image.imageUrl,
         characterId: character.id,
       },
     });
@@ -170,6 +243,8 @@ export async function generateMockCharacter(input: {
       projectName: project.name,
       size: input.size,
       palette: input.palette,
+      provider: image.provider,
+      ...(image.providerUsage ? { providerUsage: image.providerUsage } : {}),
     };
   });
 }

@@ -56,14 +56,15 @@ npm run db:seed       # prisma db seed - idempotent seed data
 npm run db:studio     # prisma studio - browse the data in a browser UI
 ```
 
-Models: `User` → `Project` → `Character` → `Asset`, plus `Generation` records the
-mock calls made through the API. The client is a singleton (`lib/prisma.ts`) so
-hot reload doesn't open a new connection per request.
+Models: `User` → `Project` → `Character` → `Asset`, plus `Generation` records each
+call made through the API (`model: pixellab-pixflux` or `mock`). The client is a
+singleton (`lib/prisma.ts`) so hot reload doesn't open a new connection per request.
 
 There is no auth yet: every request is attributed to the seeded
 `dev@pixellab.local` user (`CREDITS.devUserEmail` in `lib/credits.ts`), so run
-the seed before generating characters. Each generation costs one credit and
-writes a `Generation`, a `Character` and an `Asset` row in one transaction.
+the seed before generating characters. Each successful generation costs one credit and
+writes a `Generation`, a `Character` and an `Asset` row in one transaction; a failed
+provider call charges nothing.
 
 **Moving to Postgres/Supabase:** change `provider` in `prisma/schema.prisma`,
 set `DATABASE_URL` to the Postgres URL, run `npm run db:migrate`, and you're
@@ -72,12 +73,13 @@ guarded credit decrement that behaves the same on both engines.
 
 ### API
 
-`POST /api/generate/character` - body `{ "prompt": string, "size": 32 | 64,
+`POST /api/generate/character` - body `{ "prompt": string, "size": 16 | 32 | 64,
 "palette": "PICO-8" | "SWEETIE-16" | "Custom", "projectId"?: string }` (the
 project defaults to the most recent one). Returns `201` with `{ imageUrl,
-creditsLeft, ... }`; `400` invalid input, `402` out of credits, `404` unknown
-project, `503` when the database has not been seeded. Swapping the mock for a
-real provider only means replacing the placeholder asset in `lib/generation.ts`.
+creditsLeft, provider, ... }`, where `provider` is `"pixellab"` or `"mock"`;
+`400` invalid input, `402` out of credits, `404` unknown project, `502` when the
+image provider fails (nothing charged), `503` when the database has not been
+seeded. One credit is charged only after the image exists.
 
 ### Enhance with AI (optional)
 
@@ -87,8 +89,9 @@ and Generate works exactly as before.
 
 - **Free**: no credits are charged, and no `Generation` / `Character` / `Asset` rows
   are written. It only rewrites text.
-- **Text only**: Claude does _not_ generate images. Image generation is still the
-  mock sprite (`public/placeholder-sprite.svg`); fal.ai / PixelLab come later.
+- **Text only**: Claude does _not_ generate images. Images come from PixelLab
+  (`lib/pixellab.ts`) when `PIXELLAB_API_KEY` is set, otherwise the mock sprite
+  (`public/placeholder-sprite.svg`).
 - **Server only**: the key is read in `lib/ai-config.ts` and used by
   `lib/claude-enhance.ts` from the route handler. It is never sent to the browser.
 
@@ -111,6 +114,43 @@ Flow: type a prompt -> **Enhance with AI** -> preview card (`AI Suggestion:`) ->
 with `{ original, enhanced, model }`; `400` invalid input, `502` provider failure,
 `503` `{ error, isConfigured: false }` when `ANTHROPIC_API_KEY` is missing.
 
+### Image generation with PixelLab (optional)
+
+With a `PIXELLAB_API_KEY` in `.env`, Generate calls PixelLab PixFlux and stores
+the returned PNG. Without a key the app falls back to the mock sprite
+(`public/placeholder-sprite.svg`), so local development never needs an account.
+
+- **Endpoint**: `POST https://api.pixellab.ai/v2/create-image-pixflux`, auth
+  `Authorization: Bearer <PIXELLAB_API_KEY>`, body
+  `{ description, image_size: { width, height }, no_background: true }`. The
+  response is `{ image: { type: "base64", base64, format } }`. The contract was
+  taken from `https://api.pixellab.ai/v2/openapi.json`, not guessed.
+- **Key**: create an account and copy the token at
+  <https://www.pixellab.ai/account>, then add:
+
+  ```bash
+  PIXELLAB_API_KEY=...
+  ```
+
+  Server-only: never prefix it with `NEXT_PUBLIC_`. It is read in
+  `lib/pixellab-config.ts` and used in `lib/pixellab.ts`.
+
+- **Prompt tail**: your text plus `pixel art sprite, full body, centered, side
+view, transparent background, 32x32, palette PICO-8, crisp pixels, no text,
+no watermark`.
+- **Credits only on success**: the provider call runs _before_ the database
+  transaction. On 401/402/422/429/5xx/timeout the API returns `502`
+  `Image generation failed, credits not charged` and writes no
+  `Generation` / `Character` / `Asset` rows.
+- **16 px for now**: PixFlux needs a 32x32 minimum canvas, so a 16x16 request
+  generates 32x32 while the `Character` row keeps `size: 16`. Downscaling is the
+  Post-processing TODO.
+- **Storage**: the PNG is stored inline as a `data:image/png;base64,...` URL in
+  `Asset.imageUrl` for the MVP (no object store yet).
+- **UI**: the result panel renders the real sprite with
+  `image-rendering: pixelated` and a `PixelLab` / `Mock` badge; a 502 keeps your
+  prompt in place.
+
 ## Project structure
 
 ```
@@ -132,7 +172,7 @@ app/
       settings/page.tsx   Theme switcher
   api/
     health/route.ts       GET /api/health
-    generate/character/route.ts  POST /api/generate/character (mock)
+    generate/character/route.ts  POST /api/generate/character (PixelLab or mock)
     enhance-prompt/route.ts      POST /api/enhance-prompt (Claude, free)
 public/
   placeholder-sprite.svg  Mock image returned by the generate API
@@ -149,12 +189,13 @@ lib/
   utils.ts                `cn()`
   auth.ts                 Session placeholder
   prisma.ts               PrismaClient singleton
-  generation.ts           Mock generator + validation (API + UI share it)
+  generation.ts           Generation flow: provider call, credits, DB writes
+  character-options.ts    Sizes/palettes shared with the client form
+  pixellab-config.ts      PixelLab key + endpoint config (server only)
+  pixellab.ts             PixFlux client: request, errors, base64 (server only)
   credits.ts              Credit costs and the dev user id
   queries.ts              Read helpers for server components
   placeholder-sprite.tsx  Inline SVG sprite shown for mock assets
-scripts
-  prisma-env.mjs          db:* wrapper: loads .env, absolutises the SQLite URL
 scripts/
   prisma-env.mjs          db:* wrapper: loads .env, absolutises the SQLite URL
 prisma/
@@ -199,8 +240,9 @@ npx shadcn@latest add <component>
 Copy `.env.example` to `.env.local` when you need secrets. Environment files
 other than the example are git-ignored.
 
-| Variable            | Used by         | Notes                                                    |
-| ------------------- | --------------- | -------------------------------------------------------- |
-| `DATABASE_URL`      | Next, Prisma    | `file:./prisma/dev.db` locally; a Postgres URL on deploy |
-| `ANTHROPIC_API_KEY` | Enhance with AI | Optional. Prompt rewriting only, never images            |
-| `ANTHROPIC_MODEL`   | Enhance with AI | Optional. Defaults to `claude-haiku-4-5`                 |
+| Variable            | Used by          | Notes                                                    |
+| ------------------- | ---------------- | -------------------------------------------------------- |
+| `DATABASE_URL`      | Next, Prisma     | `file:./prisma/dev.db` locally; a Postgres URL on deploy |
+| `ANTHROPIC_API_KEY` | Enhance with AI  | Optional. Prompt rewriting only, never images            |
+| `ANTHROPIC_MODEL`   | Enhance with AI  | Optional. Defaults to `claude-haiku-4-5`                 |
+| `PIXELLAB_API_KEY`  | Image generation | Optional. PixFlux images; mock sprite when unset         |

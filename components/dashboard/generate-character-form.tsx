@@ -13,7 +13,7 @@ import {
   CHARACTER_SIZES,
   type CharacterPalette,
   type CharacterSize,
-} from "@/lib/generation";
+} from "@/lib/character-options";
 import { PlaceholderSprite } from "@/lib/placeholder-sprite";
 
 type ProjectOption = { id: string; name: string };
@@ -29,6 +29,12 @@ type GenerateResponse = {
   projectName: string;
   size: number;
   palette: string;
+  provider: "pixellab" | "mock";
+  providerUsage?: {
+    type: "usd" | "generations";
+    usd?: number;
+    generations?: number;
+  };
 };
 
 /** Shape of a successful POST /api/enhance-prompt response. */
@@ -159,6 +165,11 @@ export function GenerateCharacterForm({
         GenerateResponse | { error?: string };
 
       if (!response.ok) {
+        if (response.status === 502) {
+          // The server charges nothing when the provider fails; the prompt stays
+          // in the field so the user can simply press Generate again.
+          throw new Error("Generation failed, credits not charged, try again");
+        }
         throw new Error(
           ("error" in payload && payload.error) ||
             `Generation failed (${response.status}).`,
@@ -321,18 +332,46 @@ export function GenerateCharacterForm({
 
       {result ? (
         <div className="flex items-center gap-4 border border-dashed border-border p-4">
-          <div className="flex size-24 items-center justify-center border border-border bg-background">
-            <PlaceholderSprite size={64} className="text-primary" />
+          <div className="flex size-24 shrink-0 items-center justify-center overflow-hidden border border-border bg-background">
+            {result.provider === "pixellab" ? (
+              // eslint-disable-next-line @next/next/no-img-element -- generated sprites are data URLs, so next/image has nothing to optimize
+              <img
+                src={result.imageUrl}
+                alt={`Generated pixel-art sprite in the ${result.palette} palette`}
+                className="size-full [image-rendering:pixelated]"
+              />
+            ) : (
+              <PlaceholderSprite size={64} className="text-primary" />
+            )}
           </div>
           <div className="min-w-0 flex-1 space-y-1 text-xs">
-            <p className="font-pixel text-[10px] text-primary">SPRITE READY</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-pixel text-[10px] text-primary">
+                SPRITE READY
+              </p>
+              <span className="border border-border px-1.5 py-0.5 font-pixel text-[9px] text-muted-foreground">
+                {result.provider === "pixellab" ? "PixelLab" : "Mock"}
+              </span>
+            </div>
             <p className="break-all text-muted-foreground">
-              <code>{result.imageUrl}</code> · {result.size}×{result.size} ·{" "}
-              {result.palette}
+              <code>
+                {result.provider === "pixellab"
+                  ? "data:image/png"
+                  : result.imageUrl}
+              </code>{" "}
+              · {result.size}×{result.size} · {result.palette}
             </p>
             <p className="text-muted-foreground">
               {result.projectName} · asset {result.assetId.slice(0, 10)}…
             </p>
+            {result.providerUsage ? (
+              <p className="text-muted-foreground">
+                PixelLab{" "}
+                {result.providerUsage.type === "usd"
+                  ? `$${result.providerUsage.usd ?? 0}`
+                  : `${result.providerUsage.generations ?? 0} generation(s)`}
+              </p>
+            ) : null}
             <p className="text-foreground">{creditsLeft} credits left</p>
           </div>
         </div>
