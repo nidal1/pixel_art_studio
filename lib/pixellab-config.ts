@@ -57,8 +57,9 @@ export function isPixelLabConfigured(): boolean {
 }
 
 /**
- * PixFlux needs at least 32x32. A requested 16 becomes a 32x32 generation; the
- * stored Character still records 16 until the Post-processing step downscales.
+ * PixFlux needs at least 32x32. A requested 16 becomes a 32x32 generation, and
+ * `lib/post-process.ts` then nearest-neighbour downscales it to the true 16x16
+ * before it is stored.
  */
 export function resolvePixelLabCanvasSize(size: number): number {
   const clamped = Math.min(

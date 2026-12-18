@@ -19,6 +19,7 @@ TypeScript, Tailwind CSS v4 and shadcn/ui.
 | ESLint       | 9       | `next/core-web-vitals` + `next/typescript`       |
 | Prettier     | 3       | With `prettier-plugin-tailwindcss`               |
 | Prisma       | 6       | SQLite locally, any Prisma datasource later      |
+| sharp        | 0.35    | Post-processing + PNG encoding (server only)     |
 
 ## Getting started
 
@@ -143,13 +144,74 @@ no watermark`.
   `Image generation failed, credits not charged` and writes no
   `Generation` / `Character` / `Asset` rows.
 - **16 px for now**: PixFlux needs a 32x32 minimum canvas, so a 16x16 request
-  generates 32x32 while the `Character` row keeps `size: 16`. Downscaling is the
-  Post-processing TODO.
+  is generated on a 32x32 canvas and then downscaled to a true 16x16 by the
+  post-processing pipeline (`lib/post-process.ts`) before it is stored.
+- **Post-processing**: every real PixFlux image runs through
+  `lib/post-process.ts` before the credit transaction: nearest-neighbour
+  resize to the exact `size` x `size`, nearest-colour palette quantisation
+  for `PICO-8` / `SWEETIE-16` (`Custom` is left untouched) with transparent
+  pixels skipped, then a PNG encode with alpha preserved. If the pipeline
+  fails the API returns `500` `Image processing failed, credits not charged`
+  and writes no rows. The mock SVG is a placeholder, not a bitmap, so it skips
+  the pipeline.
 - **Storage**: the PNG is stored inline as a `data:image/png;base64,...` URL in
   `Asset.imageUrl` for the MVP (no object store yet).
 - **UI**: the result panel renders the real sprite with
   `image-rendering: pixelated` and a `PixelLab` / `Mock` badge; a 502 keeps your
   prompt in place.
+
+### Post-processing
+
+`lib/post-process.ts` (server-only, `sharp`) turns the raw provider image into
+a game-ready sprite. Each step is exported separately so it can be tested in
+isolation:
+
+- `decodeImageToRgba` - decode a PNG / data URL into a raw RGBA buffer.
+- `resizeNearest` - nearest-neighbour resize to the exact requested size
+  (32x32 PixFlux canvas -> true 16x16, no blur, alpha untouched).
+- `quantizeToPalette` - snap every opaque pixel to the nearest colour of the
+  selected palette (squared Euclidean RGB distance). `PICO-8` and `SWEETIE-16`
+  are built in; `Custom` skips quantisation; fully transparent pixels are
+  skipped.
+- `encodePng` - encode the RGBA image back to a PNG with alpha preserved.
+- `postProcessPng` - decode -> resize -> quantise -> encode, returns the PNG
+  bytes plus the processed `RgbaImage`.
+- `buildSpriteSheet` - lay frames out in a single row with no padding
+  (`width = frameSize * frameCount`), one frame for now, ready for animation.
+
+It is wired into `lib/generation.ts` _before_ the credit transaction, so a
+pipeline failure returns `500` `Image processing failed, credits not charged`
+with no `Generation` / `Character` / `Asset` rows. The mock SVG skips the
+pipeline.
+
+### Export
+
+Every generated sprite can be downloaded from the result panel (or, on page
+load, the newest stored asset). Export is **free**: no credits are charged and
+PixelLab is never called - the route reads the stored `Asset` row and re-runs
+the post-process pipeline on its data URL (idempotent, so older rows still
+export at the `Character` size / palette).
+
+`GET /api/export/[assetId]?format=png|spritesheet|json` (dynamic, dev-user
+scoped; missing `format` defaults to `png`):
+
+| Format        | Response                                                                                                              | Filename                                    |
+| ------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `png`         | `image/png`, exact `size` x `size`, transparent background, `Content-Disposition: attachment`                         | `{character}-{size}x{size}.png`             |
+| `spritesheet` | `image/png`, frames laid out in a row with no padding (`width = size * frames`, 1 frame for now), ready for animation | `{character}-{size}x{size}-spritesheet.png` |
+| `json`        | `{ character, size, palette, prompt, provider, model, frameWidth, frameHeight, frames: [{ x, y, w, h }], createdAt }` | `{character}-{size}x{size}.json`            |
+
+Errors:
+
+- `404` `{ error: "Asset not found." }` - unknown or unowned asset id.
+- `400` `{ error: "Unsupported export format \"gif\". Use png, spritesheet, json." }` - unknown format.
+- `400` `{ error: "Export PNG requires a real generated sprite" }` - asset is
+  the mock SVG placeholder (mock assets can still be exported as `json`).
+- `503` when the database has not been seeded.
+
+The JSON `provider` / `model` are derived from the stored asset:
+`pixellab` / `pixellab-pixflux` for real PixFlux images, `mock` / `mock` for
+placeholder assets.
 
 ## Project structure
 
@@ -174,6 +236,7 @@ app/
     health/route.ts       GET /api/health
     generate/character/route.ts  POST /api/generate/character (PixelLab or mock)
     enhance-prompt/route.ts      POST /api/enhance-prompt (Claude, free)
+    export/[assetId]/route.ts    GET /api/export/[assetId]?format=png|spritesheet|json (free)
 public/
   placeholder-sprite.svg  Mock image returned by the generate API
 components/
@@ -189,12 +252,13 @@ lib/
   utils.ts                `cn()`
   auth.ts                 Session placeholder
   prisma.ts               PrismaClient singleton
-  generation.ts           Generation flow: provider call, credits, DB writes
+  generation.ts           Generation flow: provider call, post-processing, credits, DB writes
+  post-process.ts         sharp pipeline: nearest resize, palette quantise, PNG, spritesheet (server only)
   character-options.ts    Sizes/palettes shared with the client form
   pixellab-config.ts      PixelLab key + endpoint config (server only)
   pixellab.ts             PixFlux client: request, errors, base64 (server only)
   credits.ts              Credit costs and the dev user id
-  queries.ts              Read helpers for server components
+  queries.ts              Read helpers for server components (incl. getLatestExportableAsset)
   placeholder-sprite.tsx  Inline SVG sprite shown for mock assets
 scripts/
   prisma-env.mjs          db:* wrapper: loads .env, absolutises the SQLite URL

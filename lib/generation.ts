@@ -11,6 +11,7 @@ import {
   PixelLabError,
   type PixelLabUsage,
 } from "@/lib/pixellab";
+import { postProcessPng } from "@/lib/post-process";
 import { prisma } from "@/lib/prisma";
 
 // Re-exported so existing server-side imports keep working; the shared option
@@ -31,6 +32,10 @@ export const PLACEHOLDER_SPRITE = "/placeholder-sprite.svg";
 /** The only message the API returns when a paid provider call fails. */
 export const GENERATION_FAILED_MESSAGE =
   "Image generation failed, credits not charged";
+
+/** The message when the pipeline cannot turn the provider image into a sprite. */
+export const POST_PROCESS_FAILED_MESSAGE =
+  "Image processing failed, credits not charged";
 
 export type ImageProvider = "pixellab" | "mock";
 
@@ -105,12 +110,18 @@ async function resolveProjectId(userId: string, projectId?: string) {
 }
 
 /**
- * Produce the image BEFORE any database write, so a provider failure costs the
- * user nothing: no credit decrement and no Generation / Character / Asset rows.
+ * Produce the final sprite BEFORE any database write, so a provider or
+ * post-processing failure costs the user nothing: no credit decrement and no
+ * Generation / Character / Asset rows.
  *
- * With PIXELLAB_API_KEY set the sprite comes from PixFlux and is stored as a
- * data URL (MVP storage - no object store yet). Without a key the mock sprite
- * is used, exactly as before.
+ * With PIXELLAB_API_KEY set the sprite comes from PixFlux, then goes through
+ * `lib/post-process.ts`: nearest-neighbour resize to the exact requested size
+ * (a 16 request is generated at 32 by the API and downscaled here), optional
+ * palette quantisation, alpha preserved. The result is stored as a data URL
+ * (MVP storage - no object store yet).
+ *
+ * Without a key the mock sprite is used. It is an SVG placeholder, not a
+ * bitmap, so it skips raster post-processing and is stored exactly as before.
  */
 async function createImage(input: {
   prompt: string;
@@ -126,19 +137,13 @@ async function createImage(input: {
     return { imageUrl: PLACEHOLDER_SPRITE, provider: "mock", model: "mock" };
   }
 
+  let image: Awaited<ReturnType<typeof generatePixelArt>>;
   try {
-    const image = await generatePixelArt({
+    image = await generatePixelArt({
       prompt: input.prompt,
       size: input.size,
       palette: input.palette,
     });
-
-    return {
-      imageUrl: `data:${image.mimeType};base64,${image.imageBase64}`,
-      provider: "pixellab",
-      model: PIXELLAB_MODEL,
-      ...(image.usage ? { providerUsage: image.usage } : {}),
-    };
   } catch (error) {
     if (error instanceof PixelLabError) {
       // Kind + status only: never the key, never the prompt, never the body.
@@ -149,6 +154,27 @@ async function createImage(input: {
     }
     throw error;
   }
+
+  let png: Buffer;
+  try {
+    const processed = await postProcessPng(
+      { base64: image.imageBase64, mimeType: image.mimeType },
+      { size: input.size, palette: input.palette },
+    );
+    png = processed.png;
+  } catch (error) {
+    console.error(
+      `Post-processing failed: ${error instanceof Error ? error.name : "UnknownError"}`,
+    );
+    throw new GenerationError(500, POST_PROCESS_FAILED_MESSAGE);
+  }
+
+  return {
+    imageUrl: `data:image/png;base64,${png.toString("base64")}`,
+    provider: "pixellab",
+    model: PIXELLAB_MODEL,
+    ...(image.usage ? { providerUsage: image.usage } : {}),
+  };
 }
 
 /**

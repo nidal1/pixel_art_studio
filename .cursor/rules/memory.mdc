@@ -7,7 +7,7 @@ Repo: pixel_art_studio | Location: C:\Users\user\Documents\pixel_art_studio
 
 ## Current State - UPDATED 2026-12-18
 
-Phase 1 MVP: image generation DONE - PixelLab PixFlux live, with a mock fallback.
+Phase 1 MVP: 7/7 DONE. Image generation (PixelLab PixFlux + mock fallback), post-processing, Export PNG / Sprite Sheet / JSON.
 DONE: Setup Next.js, Design DB, Generate Character page, Credits system, Mock generation
 DONE: Git repo initialized, commit 8bc21d3, AGENTS.md / CLAUDE.md / .cursor/rules/memory.mdc created, .env NOT committed, .gitignore fixed for .env + `*.db`, stray prisma/prisma/dev.db deleted
 DONE: Git remote renamed to origin -> https://github.com/nidal1/pixel_art_studio.git
@@ -18,10 +18,13 @@ DONE: ANTHROPIC_API_KEY + ANTHROPIC_MODEL in .env.example, lib/ai-config.ts (isC
 DONE: Fixed lib/prisma.ts runtime SQLite path: relative DATABASE_URL converted to absolute at runtime, app no longer looks for prisma/prisma/dev.db (was 500 Unable to open database file)
 DONE: Fixed placeholder sprite path, mock image no longer 404s (moved to public/placeholder-sprite.svg, which Next serves at /placeholder-sprite.svg)
 DONE: Connect PixelLab PixFlux - POST https://api.pixellab.ai/v2/create-image-pixflux with Authorization Bearer PIXELLAB_API_KEY; lib/pixellab.ts (server-only client, typed errors), lib/pixellab-config.ts (isPixelLabConfigured), lib/character-options.ts (sizes/palettes shared with the client form)
-DONE: PIXELLAB_API_KEY in .env.example; mock /placeholder-sprite.svg when the key is missing; 16px requests generate at 32px (downscale = Post-processing TODO); credits decrement ONLY after a successful image, 502 "Image generation failed, credits not charged" writes no rows
+DONE: PIXELLAB_API_KEY in .env.example; mock /placeholder-sprite.svg when the key is missing; 16px requests generate at 32px then get nearest-downscaled to 16x16 by post-processing; credits decrement ONLY after a successful image, 502 "Image generation failed, credits not charged" writes no rows
 DONE: Connect PixelLab PixFlux - VERIFIED REAL generation on 2026-12-18 (test key): POST /api/generate/character returned 201, provider=pixellab, a real 32x32 PNG (880 bytes) stored as a data URL, credits 28 -> 27 (-1 only), 1 Generation + 1 Character + 1 Asset row, Generation.model="pixellab-pixflux", PixelLab usage 1 generation; UI result panel rendered it with the PixelLab badge. Also verified without a key -> provider=mock (credits -1) and with a fake key -> 502, credits and rows unchanged. Trial plan: 40 subscription generations total, 11 left at test time (2026-12-18, 14:1x UTC); the balance is shrinking with every real call - check GET https://api.pixellab.ai/v2/balance before any real run and record the new number + date here.
 DONE: Stale mock copy fixed: canvas card subtitle now "Describe a character, PixelLab generates a pixel sprite for it." and the overview Credits card hint is "1 credit per generation". The "Mock" badge on the result panel stays - it tells the user when the fallback sprite was used.
-TODO: Post-processing (16px downscale, palette snapping), Export PNG + Sprite Sheet + JSON
+DONE: Post-processing pipeline - lib/post-process.ts (server-only, sharp): decode -> nearest-neighbour resize to exact size x size (turns a 32x32 PixFlux canvas into a true 16x16) -> nearest-colour palette quantisation (PICO-8 / SWEETIE-16, Custom = untouched, transparent pixels skipped) -> PNG with alpha preserved. Each step exported: resizeNearest, quantizeToPalette, encodePng, postProcessPng, buildSpriteSheet. Wired into lib/generation.ts BEFORE the credit transaction; a pipeline failure is 500 "Image processing failed, credits not charged" with no rows. The mock SVG skips the pipeline on purpose (placeholder, not a bitmap). sharp declared in dependencies (was already installed as Next's optional dep).
+DONE: Export API - GET /api/export/[assetId]?format=png|spritesheet|json (force-dynamic, free, never calls PixelLab, asset must belong to the dev user). png = exact Character size, transparent, filename "{character}-{size}x{size}.png"; spritesheet = 1 frame in a row, no padding, width = size * frames, "{character}-{size}x{size}-spritesheet.png"; json = { character, size, palette, prompt, provider, model, frameWidth, frameHeight, frames:[{x,y,w,h}], createdAt }. 404 unknown/unowned asset, 400 unknown format, 400 "Export PNG requires a real generated sprite" for mock assets (json still works), 503 unseeded. PNG/spritesheet re-run the pipeline on the stored data URL (idempotent) so old rows export at the Character size/palette.
+DONE: Export UI - result panel shows Download PNG / Download Sprite Sheet / Download JSON (shadcn Button, outline, sm) for a fresh generation or the newest stored asset on page load (getLatestExportableAsset in lib/queries.ts, passed from canvas/page.tsx). No new page; Generate + Enhance + provider badge unchanged.
+TODO: Phase 2 Animation (PixelLab animate, 4 & 8 directions, presets, preview play/pause/FPS, Export GIF + sprite sheet), then Phase 2.5 Split & Rigging (body-part split, rigging/auto-rig).
 
 ## Stack - DO NOT CHANGE
 
@@ -30,7 +33,7 @@ TODO: Post-processing (16px downscale, palette snapping), Export PNG + Sprite Sh
 - shadcn/ui new-york, neutral base: button, card, separator, sheet, input, label, avatar, dropdown-menu, tooltip, sidebar, scroll-area, skeleton + use-mobile hook
 - SQLite + Prisma locally. DATABASE_URL=file:./prisma/dev.db in .env
 - Claude (Anthropic) via plain `fetch` to the Messages API - prompt enhancement ONLY, not images. ANTHROPIC_API_KEY + ANTHROPIC_MODEL in .env (server-only, never NEXT_PUBLIC_)
-- PixelLab PixFlux = IMAGES (optional; mock sprite when PIXELLAB_API_KEY is missing). Claude = prompt text only. NO Supabase yet, NO Stripe yet, NO real auth yet
+- PixelLab PixFlux = IMAGES (optional; mock sprite when PIXELLAB_API_KEY is missing). Claude = prompt text only. sharp = post-processing + export PNG. NO Supabase yet, NO Stripe yet, NO real auth yet
 - DO NOT upgrade to Next 16
 
 ## Folder Structure - READ BEFORE ANY TASK
@@ -39,12 +42,13 @@ app/layout.tsx, app/globals.css, app/page.tsx, app/not-found.tsx
 app/(auth)/layout.tsx, app/(auth)/login/page.tsx -> serves /login
 app/(dashboard)/layout.tsx
 app/(dashboard)/dashboard/page.tsx, canvas/, palettes/, gallery/, settings/ -> serve /dashboard/*
-app/api/health/route.ts, app/api/generate/character/route.ts, app/api/enhance-prompt/route.ts
+app/api/health/route.ts, app/api/generate/character/route.ts, app/api/enhance-prompt/route.ts, app/api/export/[assetId]/route.ts
 components/ui/ (shadcn - DO NOT TOUCH), components/dashboard/ (app-sidebar, app-header, page-header, placeholder-panel, generate-character-form.tsx), components/ (pixel-sprite, theme-provider, theme-toggle)
 hooks/use-mobile.ts
 lib/config.ts, lib/utils.ts, lib/auth.ts (returns null), lib/prisma.ts, lib/generation.ts, lib/credits.ts, lib/queries.ts, lib/placeholder-sprite.tsx
 lib/ai-config.ts (Claude key/model + isClaudeConfigured), lib/claude-enhance.ts (server-only prompt enhancement)
 lib/pixellab-config.ts (PIXELLAB_API_KEY, endpoint, 60s timeout, 32px min canvas), lib/pixellab.ts (PixFlux client, typed errors, base64), lib/character-options.ts (CHARACTER_SIZES / CHARACTER_PALETTES shared with the client form)
+lib/post-process.ts (server-only sharp pipeline: nearest resize, palette quantise, transparent PNG, spritesheet)
 scripts/prisma-env.mjs (`db:*` wrapper: loads .env, absolutises the SQLite URL)
 prisma/schema.prisma, prisma/seed.ts, prisma.config.ts, prisma/migrations/20261214161318_init/migration.sql
 .env.example (DATABASE_URL, ANTHROPIC_API_KEY, ANTHROPIC_MODEL, PIXELLAB_API_KEY - no real values)
@@ -73,8 +77,8 @@ Seed (idempotent): dev@pixellab.local with 40 credits, project "Lightning Charac
 POST /api/generate/character
 Input: { prompt, size, palette, projectId }
 Response 201: { characterId, generationId, assetId, projectId, projectName, size, palette, imageUrl, creditsLeft, provider: "pixellab" | "mock", providerUsage?: { type, usd?, generations? } }
-Errors: 400 bad input, 402 no credits, 404 unknown project, 503 unseeded DB, 502 provider failure (credits NOT charged, no rows written)
-Images: PixelLab configured -> generatePixelArt BEFORE the transaction, imageUrl = data:image/png;base64,... (MVP storage), Generation.model = "pixellab-pixflux". Not configured -> imageUrl = /placeholder-sprite.svg, model = "mock". lib/generation.ts does validation + credit check + provider call + one transaction that decrements credits and writes Generation + Character + Asset.
+Errors: 400 bad input, 402 no credits, 404 unknown project, 503 unseeded DB, 502 provider failure, 500 post-processing failure (credits NOT charged, no rows written)
+Images: PixelLab configured -> generatePixelArt, then postProcessPng (nearest resize to exact size, palette quantise for PICO-8 / SWEETIE-16, skip for Custom, alpha kept) BEFORE the transaction; imageUrl = processed data:image/png;base64,... (MVP storage), Generation.model = "pixellab-pixflux". Not configured -> imageUrl = /placeholder-sprite.svg, model = "mock" (mock SVG skips the raster pipeline). lib/generation.ts does validation + credit check + image + one transaction that decrements credits and writes Generation + Character + Asset.
 lib/prisma.ts = PrismaClient singleton cached on globalThis.
 lib/credits.ts, lib/queries.ts = credit constants + dev-user lookup.
 
@@ -84,10 +88,15 @@ Response 200: { original, enhanced, model }
 Errors: 400 invalid input, 502 { error: "Enhance failed, try again" }, 503 { error, isConfigured: false } when ANTHROPIC_API_KEY is missing
 Never charges credits and NEVER writes Generation / Character / Asset rows. Route is force-dynamic (no caching).
 
+GET /api/export/[assetId]?format=png|spritesheet|json - FREE, force-dynamic, dev-user scoped
+png: exact Character size transparent PNG, attachment filename "{character}-{size}x{size}.png". spritesheet: 1 frame in a row, no padding, width = size * frames, "{character}-{size}x{size}-spritesheet.png" (ready for animation). json: { character, size, palette, prompt, provider, model, frameWidth, frameHeight, frames:[{x,y,w,h}], createdAt }.
+Errors: 404 unknown or other-user asset, 400 unknown format, 400 { error: "Export PNG requires a real generated sprite" } for mock assets (json still 200), 503 unseeded.
+Re-runs the post-process pipeline on the stored data URL (idempotent), so old rows export at the Character size/palette. Never charges credits and never calls PixelLab. lib/queries.ts getLatestExportableAsset feeds the canvas page's Export row.
+
 ## AI Providers - Claude vs Image - DO NOT CONFUSE
 
 - Claude (Anthropic) = TEXT ONLY: rewrites the character prompt in lib/claude-enhance.ts via POST https://api.anthropic.com/v1/messages (headers x-api-key + anthropic-version: 2023-06-01; body model, max_tokens 200, temperature 0.7, system, messages). 30s timeout. Errors: 401/403 -> AuthError, 429 -> RateLimitError, 5xx -> ProviderError, no key -> ConfigError. Server-only; the key is never sent to the browser.
-- Images = PixelLab PixFlux: POST https://api.pixellab.ai/v2/create-image-pixflux, Authorization Bearer PIXELLAB_API_KEY, body { description, image_size: { width, height }, no_background: true }, response { image: { type: "base64", base64, format } }. 60s timeout, canvas = max(size, 32) so 16px generates at 32px (downscale later). 401/403 AuthError, 402 InsufficientCreditsError, 422 ValidationError, 429/529 RateLimitError, 5xx ProviderError, no key ConfigError. Never log the key, the prompt, or the response body.
+- Images = PixelLab PixFlux: POST https://api.pixellab.ai/v2/create-image-pixflux, Authorization Bearer PIXELLAB_API_KEY, body { description, image_size: { width, height }, no_background: true }, response { image: { type: "base64", base64, format } }. 60s timeout, canvas = max(size, 32); lib/post-process.ts then nearest-neighbour downscales to the requested size (16px = true 16x16). 401/403 AuthError, 402 InsufficientCreditsError, 422 ValidationError, 429/529 RateLimitError, 5xx ProviderError, no key ConfigError. Never log the key, the prompt, or the response body.
 - Enhance is optional: Generate works with no ANTHROPIC_API_KEY at all.
 
 ## UI - Generate Form
@@ -96,6 +105,7 @@ components/dashboard/generate-character-form.tsx = client form built from existi
 Fields: prompt, size 16/32/64, palette PICO-8 / SWEETIE-16 / Custom, project, credits left, result panel with "SPRITE READY".
 "Enhance with AI" (type="button", outline Button + WandSparkles) sits under the prompt: idle -> "Enhancing..." -> preview Card ("AI Suggestion:" + Use this prompt / Keep original). 503 -> hint + button disabled; 502 -> "Enhance failed, you can still use your original prompt"; Generate flow untouched.
 Result panel: real sprite via img with image-rendering: pixelated, plus a "PixelLab" / "Mock" badge and the PixelLab usage when the API reports it; data URLs print as "data:image/png" instead of the whole string. Generate reads "Generating..." while pending. 502 -> "Generation failed, credits not charged, try again" and the prompt stays.
+EXPORT row under the result panel (never while pending): Download PNG / Download Sprite Sheet / Download JSON -> window.location to /api/export/[assetId]?format=... Uses the fresh result, or latestAsset (newest stored asset via getLatestExportableAsset) on page load; hint "{size}x{size} · {palette} · free, no credits".
 
 ## Character Reference - For All Future Generations
 
@@ -107,7 +117,7 @@ Style Lock: same palette, same outfit, same style for all assets.
 
 ## Roadmap
 
-Phase 1 MVP (1 week) - DONE: Setup, DB, Generate page, Credits, Enhance with AI (Claude prompt rewrite), image API (PixelLab PixFlux + mock fallback). TODO: Post-processing (16px downscale), Export
+Phase 1 MVP (1 week) - 7/7 DONE: Setup, DB, Generate page, Credits, Enhance with AI (Claude prompt rewrite), image API (PixelLab PixFlux + mock fallback), Post-processing (nearest resize + palette quantise), Export PNG + Sprite Sheet + JSON. NEXT: Phase 2 Animation, then Phase 2.5 Split & Rigging
 Phase 2 Animation (2 weeks): PixelLab API, Auto-Rig, Presets Idle/Walk/Run/Attack/Hurt/Death, Canvas Preview Play/Pause/FPS, 4 & 8 directions, Export GIF + Sprite Sheet for Godot/Unity
 Phase 3 Tilesets & VFX (2 weeks): Wang tiles 16x16/32x32, Map Editor, Backgrounds side-scroller/top-down/parallax, VFX Fire/Lightning/Explosion/Slash, Items + UI sword/potion/health bar/buttons
 Phase 4 Style Lock & Editor (2 weeks): Style Lock reference image, Palette Manager PICO-8/SWEETIE-16/Custom, Pixel Editor draw/erase/fill/onion skin, Inpainting, Aseprite Plugin + MCP for Claude Code / Cursor
@@ -126,7 +136,8 @@ Phase 5 Business & Launch (1 week): Pricing Free 40 gen / Pro $12 = 2000 gen / S
 9. Use existing shadcn components, existing theme, existing layout. No redesign without explicit request.
 10. Claude = PROMPT ENHANCEMENT ONLY. NEVER use Claude/Anthropic for image generation; images come from PixelLab PixFlux (lib/pixellab.ts) or the mock sprite when PIXELLAB_API_KEY is missing. ANTHROPIC_API_KEY and PIXELLAB_API_KEY are server-only: never NEXT_PUBLIC_, never logged, never committed.
 11. `db:*` scripts must keep using scripts/prisma-env.mjs (Prisma 6.19 ignores config datasource.url and does not read .env). Do not replace them with bare `prisma ...` calls.
-12. NEVER spend PixelLab generations without the user's explicit permission. Every real `generatePixelArt` call costs 1 subscription generation (trial: 40 total, 11 left on 2026-12-18). For UI / flow checks use the existing stored rows (Asset.imageUrl data URLs + Generation.model="pixellab-pixflux") or run with `PIXELLAB_API_KEY` unset so the mock path is used. If a real call is authorized, do exactly the number asked for, then report `GET /v2/balance` and record the new balance + date here.
+12. NEVER spend PixelLab generations without the user's explicit permission. Every real `generatePixelArt` call costs 1 subscription generation (trial: 40 total, 11 left on 2026-12-18). For UI / flow checks use the existing stored rows (Asset.imageUrl data URLs + Generation.model="pixellab-pixflux") or run with `PIXELLAB_API_KEY` unset so the mock path is used. If a real call is authorized, do exactly the number asked for, then report `GET /v2/balance` and record the new balance + date here. The export route is free and does not count under this rule.
+13. Post-processing stays a pure pipeline in lib/post-process.ts (resize -> quantise -> encode); do not rasterise the mock SVG or flatten transparency. sharp is a real dependency now - do not swap it for a hand-rolled PNG encoder.
 
 ## Verify Commands
 
@@ -143,3 +154,5 @@ curl -s -X POST localhost:3000/api/enhance-prompt -H "content-type: application/
 # WARNING: with PIXELLAB_API_KEY set these spend real PixelLab generations (1 each) - see rule 12
 
 curl -s -X POST localhost:3000/api/generate/character -H "content-type: application/json" -d '{"prompt":"white hair boy","size":32,"palette":"PICO-8"}'
+
+# free, no PixelLab call: curl -s -o out.png "localhost:3000/api/export/<assetId>?format=png"

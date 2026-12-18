@@ -11,12 +11,15 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { CREDITS } from "@/lib/credits";
-import { getDevUserSummary } from "@/lib/queries";
+import { getDevUserSummary, getLatestExportableAsset } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
 export default async function CanvasPage() {
-  const user = await getDevUserSummary();
+  const [user, latestAsset] = await Promise.all([
+    getDevUserSummary(),
+    getLatestExportableAsset(),
+  ]);
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
@@ -46,6 +49,7 @@ export default async function CanvasPage() {
             <GenerateCharacterForm
               projects={user.latestProject ? [user.latestProject] : []}
               initialCredits={user.credits}
+              latestAsset={latestAsset}
             />
           ) : (
             <p className="text-xs text-muted-foreground">

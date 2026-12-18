@@ -7,6 +7,48 @@ import { prisma } from "@/lib/prisma";
  */
 export const DEV_USER_EMAIL = CREDITS.devUserEmail;
 
+export type LatestExportableAsset = {
+  assetId: string;
+  provider: "pixellab" | "mock";
+  size: number;
+  palette: string;
+  characterName: string;
+};
+
+/**
+ * The newest character asset for the dev user, so the canvas page can show the
+ * export buttons for a stored sprite on load. Real generated sprites win over
+ * mock placeholders; the result panel only renders the sprite when it has a
+ * `data:image/...` URL, so mock rows fall back to placeholder rendering.
+ */
+export async function getLatestExportableAsset(): Promise<LatestExportableAsset | null> {
+  const asset = await prisma.asset.findFirst({
+    where: {
+      character: { project: { user: { email: DEV_USER_EMAIL } } },
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      imageUrl: true,
+      character: { select: { name: true, size: true, palette: true } },
+    },
+  });
+
+  if (!asset || !asset.character) return null;
+
+  const isRaster =
+    typeof asset.imageUrl === "string" &&
+    asset.imageUrl.startsWith("data:image/");
+
+  return {
+    assetId: asset.id,
+    provider: isRaster ? "pixellab" : "mock",
+    size: asset.character.size,
+    palette: asset.character.palette,
+    characterName: asset.character.name,
+  };
+}
+
 export async function getDevUserSummary() {
   const user = await prisma.user.findUnique({
     where: { email: DEV_USER_EMAIL },

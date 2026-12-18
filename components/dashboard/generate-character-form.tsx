@@ -2,7 +2,12 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { CoinsIcon, SparklesIcon, WandSparklesIcon } from "lucide-react";
+import {
+  CoinsIcon,
+  DownloadIcon,
+  SparklesIcon,
+  WandSparklesIcon,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -15,6 +20,7 @@ import {
   type CharacterSize,
 } from "@/lib/character-options";
 import { PlaceholderSprite } from "@/lib/placeholder-sprite";
+import type { LatestExportableAsset } from "@/lib/queries";
 
 type ProjectOption = { id: string; name: string };
 
@@ -52,9 +58,12 @@ const selectClasses =
 export function GenerateCharacterForm({
   projects,
   initialCredits,
+  latestAsset = null,
 }: {
   projects: ProjectOption[];
   initialCredits: number;
+  /** Newest stored character asset, so exports are available before generating. */
+  latestAsset?: LatestExportableAsset | null;
 }) {
   const router = useRouter();
   const [prompt, setPrompt] = React.useState("");
@@ -191,6 +200,32 @@ export function GenerateCharacterForm({
   }
 
   const isEnhancing = enhanceState === "loading";
+
+  // Export buttons work on a fresh generation, or on the newest stored asset
+  // when the panel is empty (so a result survives a page reload).
+  const exportTarget =
+    result !== null
+      ? {
+          assetId: result.assetId,
+          provider: result.provider,
+          size: result.size,
+          palette: result.palette,
+        }
+      : latestAsset
+        ? {
+            assetId: latestAsset.assetId,
+            provider: latestAsset.provider,
+            size: latestAsset.size,
+            palette: latestAsset.palette,
+          }
+        : null;
+
+  function handleDownload(format: "png" | "spritesheet" | "json") {
+    if (!exportTarget) return;
+    window.location.assign(
+      `/api/export/${encodeURIComponent(exportTarget.assetId)}?format=${format}`,
+    );
+  }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
@@ -374,6 +409,46 @@ export function GenerateCharacterForm({
             ) : null}
             <p className="text-foreground">{creditsLeft} credits left</p>
           </div>
+        </div>
+      ) : null}
+
+      {!isPending && exportTarget ? (
+        <div className="space-y-2 border-t border-dashed border-border pt-4">
+          <p className="font-pixel text-[10px] text-primary">EXPORT</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => handleDownload("png")}
+            >
+              <DownloadIcon />
+              Download PNG
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => handleDownload("spritesheet")}
+            >
+              <DownloadIcon />
+              Download Sprite Sheet
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => handleDownload("json")}
+            >
+              <DownloadIcon />
+              Download JSON
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {result
+              ? `${result.size}×${result.size} · ${result.palette} · free, no credits`
+              : `Latest saved sprite · ${exportTarget.size}×${exportTarget.size} · ${exportTarget.palette} · free, no credits`}
+          </p>
         </div>
       ) : null}
     </form>
