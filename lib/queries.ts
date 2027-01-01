@@ -49,6 +49,59 @@ export async function getLatestExportableAsset(): Promise<LatestExportableAsset 
   };
 }
 
+export type SplitSourceAsset = {
+  assetId: string;
+  imageUrl: string;
+  provider: "pixellab" | "mock";
+  size: number;
+  palette: string;
+  characterName: string;
+};
+
+/**
+ * Source sprite for the Split & Rigging page (read-only, free). Prefers the
+ * newest real PixFlux sprite (`data:image/...`) so the split editor works on a
+ * real raster asset; falls back to the newest asset (mock placeholder) when no
+ * raster asset exists yet. Returns null when there is nothing to split.
+ */
+export async function getLatestSplitAsset(): Promise<SplitSourceAsset | null> {
+  const select = {
+    id: true,
+    imageUrl: true,
+    character: { select: { name: true, size: true, palette: true } },
+  } as const;
+
+  const raster = await prisma.asset.findFirst({
+    where: {
+      character: { project: { user: { email: DEV_USER_EMAIL } } },
+      imageUrl: { startsWith: "data:image/" },
+    },
+    orderBy: { createdAt: "desc" },
+    select,
+  });
+
+  const asset =
+    raster ??
+    (await prisma.asset.findFirst({
+      where: { character: { project: { user: { email: DEV_USER_EMAIL } } } },
+      orderBy: { createdAt: "desc" },
+      select,
+    }));
+
+  if (!asset || !asset.character || !asset.imageUrl) return null;
+
+  const isRaster = asset.imageUrl.startsWith("data:image/");
+
+  return {
+    assetId: asset.id,
+    imageUrl: asset.imageUrl,
+    provider: isRaster ? "pixellab" : "mock",
+    size: asset.character.size,
+    palette: asset.character.palette,
+    characterName: asset.character.name,
+  };
+}
+
 export async function getDevUserSummary() {
   const user = await prisma.user.findUnique({
     where: { email: DEV_USER_EMAIL },

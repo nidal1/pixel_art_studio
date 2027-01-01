@@ -8,6 +8,7 @@ Repo: pixel_art_studio | Location: C:\Users\user\Documents\pixel_art_studio
 ## Current State - UPDATED 2026-12-18
 
 Phase 1 MVP: 7/7 DONE. Image generation (PixelLab PixFlux + mock fallback), post-processing, Export PNG / Sprite Sheet / JSON.
+Phase 2.5 Split & Rigging: Step 1 DONE (manual client-side body-part split, Mixamo-style joints, parts ZIP + rig.json; free, no AI). Step 2 (AI inpaint completion) TODO, not built.
 DONE: Setup Next.js, Design DB, Generate Character page, Credits system, Mock generation
 DONE: Git repo initialized, commit 8bc21d3, AGENTS.md / CLAUDE.md / .cursor/rules/memory.mdc created, .env NOT committed, .gitignore fixed for .env + `*.db`, stray prisma/prisma/dev.db deleted
 DONE: Git remote renamed to origin -> https://github.com/nidal1/pixel_art_studio.git
@@ -24,7 +25,11 @@ DONE: Stale mock copy fixed: canvas card subtitle now "Describe a character, Pix
 DONE: Post-processing pipeline - lib/post-process.ts (server-only, sharp): decode -> nearest-neighbour resize to exact size x size (turns a 32x32 PixFlux canvas into a true 16x16) -> nearest-colour palette quantisation (PICO-8 / SWEETIE-16, Custom = untouched, transparent pixels skipped) -> PNG with alpha preserved. Each step exported: resizeNearest, quantizeToPalette, encodePng, postProcessPng, buildSpriteSheet. Wired into lib/generation.ts BEFORE the credit transaction; a pipeline failure is 500 "Image processing failed, credits not charged" with no rows. The mock SVG skips the pipeline on purpose (placeholder, not a bitmap). sharp declared in dependencies (was already installed as Next's optional dep).
 DONE: Export API - GET /api/export/[assetId]?format=png|spritesheet|json (force-dynamic, free, never calls PixelLab, asset must belong to the dev user). png = exact Character size, transparent, filename "{character}-{size}x{size}.png"; spritesheet = 1 frame in a row, no padding, width = size * frames, "{character}-{size}x{size}-spritesheet.png"; json = { character, size, palette, prompt, provider, model, frameWidth, frameHeight, frames:[{x,y,w,h}], createdAt }. 404 unknown/unowned asset, 400 unknown format, 400 "Export PNG requires a real generated sprite" for mock assets (json still works), 503 unseeded. PNG/spritesheet re-run the pipeline on the stored data URL (idempotent) so old rows export at the Character size/palette.
 DONE: Export UI - result panel shows Download PNG / Download Sprite Sheet / Download JSON (shadcn Button, outline, sm) for a fresh generation or the newest stored asset on page load (getLatestExportableAsset in lib/queries.ts, passed from canvas/page.tsx). No new page; Generate + Enhance + provider badge unchanged.
-TODO: Phase 2 Animation (PixelLab animate, 4 & 8 directions, presets, preview play/pause/FPS, Export GIF + sprite sheet), then Phase 2.5 Split & Rigging (body-part split, rigging/auto-rig).
+DONE: Phase 2.5 Split & Rigging Step 1 - manual split, FREE, no AI, no credits, no DB writes. Page app/(dashboard)/dashboard/split/page.tsx (server, force-dynamic) loads the newest real PixFlux asset via getLatestSplitAsset in lib/queries.ts (falls back to the newest mock asset; empty state "Generate a character first" + link to /dashboard/canvas) and passes assetId, imageUrl, size, palette, characterName to components/dashboard/split-editor.tsx. Sidebar nav link "Split & Rigging" (ScissorsIcon, /dashboard/split) added in components/dashboard/app-sidebar.tsx.
+DONE: Split editor - components/dashboard/split-editor.tsx (client, Canvas only): responsive square pixelated preview on checkerboard, 13 draggable Mixamo-style joints (mouse + touch pointer events, clamped 0-100%, label on hover/selected, joint list beside preview + Reset), bones as lines, toggles Show bones / Show mask / Show original, mask legend with part names + pixel counts, 6 full-canvas transparent part thumbnails, [Download Parts ZIP] via fflate (zipSync). Joints live only in browser state for now - TODO persist Rig in DB later.
+DONE: Mask engine - lib/split-mask.ts (pure, client-safe, no server/DOM imports): parts head, torso, arm_left, arm_right, leg_left, leg_right. 13 joints as % of canvas: neck (50,28), shoulder_left (35,32), shoulder_right (65,32), elbow_left (22,45), elbow_right (78,45), wrist_left (12,58), wrist_right (88,58), hips (50,55), knee_left (42,75), knee_right (58,75), ankle_left (42,95), ankle_right (58,95), head_top (50,5). Mask: opaque pixels (alpha > 10) assigned to the part with the nearest bone segment (squared point-to-segment distance); transparent pixels unassigned (0); head = head_top-neck, torso = neck-hips, arm_left = shoulder_left-elbow_left + elbow_left-wrist_left, arm_right mirrored, leg_left = hips-knee_left + knee_left-ankle_left, leg_right mirrored (neck-shoulder connectors are drawn bones only, not mask segments). Exports: computePartMask, cutPart (full-canvas RGBA, transparent except that part), countPartPixels, jointsToPixels (0-100% -> integer px 0..size-1), buildRigJson, pivotForPart, DEFAULT_JOINTS, createDefaultJoints, RIG_BONES (12 bones), PART_MASK_SEGMENTS.
+DONE: Parts ZIP export (free) - "{slug}-{size}x{size}-parts.zip" contains head.png, torso.png, arm_left.png, arm_right.png, leg_left.png, leg_right.png (each exact original size, transparent, only that part) + rig.json { character, size, palette, assetId, joints: {joint: {x,y}} in pixels, bones: [{from,to,part}], parts: [{name, file, pivot:{x,y}}], createdAt }. Pivots: head=neck, torso=hips, arm_left=shoulder_left, arm_right=shoulder_right, leg_left={x:knee_left.x, y:hips.y} (hips offset to knee side), leg_right={x:knee_right.x, y:hips.y}. Nothing persisted; holes at split edges are expected (fix in Aseprite/Godot).
+TODO: Phase 2.5 Split & Rigging Step 2 - AI inpaint to complete the parts (optional, not built) + persist the Rig in DB (joints/rig.json per asset); then Phase 2 Animation (PixelLab animate, 4 & 8 directions, presets, preview play/pause/FPS, Export GIF + sprite sheet).
 
 ## Stack - DO NOT CHANGE
 
@@ -33,7 +38,7 @@ TODO: Phase 2 Animation (PixelLab animate, 4 & 8 directions, presets, preview pl
 - shadcn/ui new-york, neutral base: button, card, separator, sheet, input, label, avatar, dropdown-menu, tooltip, sidebar, scroll-area, skeleton + use-mobile hook
 - SQLite + Prisma locally. DATABASE_URL=file:./prisma/dev.db in .env
 - Claude (Anthropic) via plain `fetch` to the Messages API - prompt enhancement ONLY, not images. ANTHROPIC_API_KEY + ANTHROPIC_MODEL in .env (server-only, never NEXT_PUBLIC_)
-- PixelLab PixFlux = IMAGES (optional; mock sprite when PIXELLAB_API_KEY is missing). Claude = prompt text only. sharp = post-processing + export PNG. NO Supabase yet, NO Stripe yet, NO real auth yet
+- PixelLab PixFlux = IMAGES (optional; mock sprite when PIXELLAB_API_KEY is missing). Claude = prompt text only. sharp = post-processing + export PNG. fflate = client-side ZIP for Split & Rigging parts export (MIT). NO Supabase yet, NO Stripe yet, NO real auth yet
 - DO NOT upgrade to Next 16
 
 ## Folder Structure - READ BEFORE ANY TASK
@@ -41,14 +46,15 @@ TODO: Phase 2 Animation (PixelLab animate, 4 & 8 directions, presets, preview pl
 app/layout.tsx, app/globals.css, app/page.tsx, app/not-found.tsx
 app/(auth)/layout.tsx, app/(auth)/login/page.tsx -> serves /login
 app/(dashboard)/layout.tsx
-app/(dashboard)/dashboard/page.tsx, canvas/, palettes/, gallery/, settings/ -> serve /dashboard/*
+app/(dashboard)/dashboard/page.tsx, canvas/, split/, palettes/, gallery/, settings/ -> serve /dashboard/*
 app/api/health/route.ts, app/api/generate/character/route.ts, app/api/enhance-prompt/route.ts, app/api/export/[assetId]/route.ts
-components/ui/ (shadcn - DO NOT TOUCH), components/dashboard/ (app-sidebar, app-header, page-header, placeholder-panel, generate-character-form.tsx), components/ (pixel-sprite, theme-provider, theme-toggle)
+components/ui/ (shadcn - DO NOT TOUCH), components/dashboard/ (app-sidebar, app-header, page-header, placeholder-panel, generate-character-form.tsx, split-editor.tsx), components/ (pixel-sprite, theme-provider, theme-toggle)
 hooks/use-mobile.ts
 lib/config.ts, lib/utils.ts, lib/auth.ts (returns null), lib/prisma.ts, lib/generation.ts, lib/credits.ts, lib/queries.ts, lib/placeholder-sprite.tsx
 lib/ai-config.ts (Claude key/model + isClaudeConfigured), lib/claude-enhance.ts (server-only prompt enhancement)
 lib/pixellab-config.ts (PIXELLAB_API_KEY, endpoint, 60s timeout, 32px min canvas), lib/pixellab.ts (PixFlux client, typed errors, base64), lib/character-options.ts (CHARACTER_SIZES / CHARACTER_PALETTES shared with the client form)
 lib/post-process.ts (server-only sharp pipeline: nearest resize, palette quantise, transparent PNG, spritesheet)
+lib/split-mask.ts (pure client-safe Split & Rigging engine: DEFAULT_JOINTS, nearest-bone mask, cutPart, pivots, buildRigJson)
 scripts/prisma-env.mjs (`db:*` wrapper: loads .env, absolutises the SQLite URL)
 prisma/schema.prisma, prisma/seed.ts, prisma.config.ts, prisma/migrations/20261214161318_init/migration.sql
 .env.example (DATABASE_URL, ANTHROPIC_API_KEY, ANTHROPIC_MODEL, PIXELLAB_API_KEY - no real values)
@@ -60,7 +66,7 @@ public/placeholder-sprite.svg (mock sprite; public/ is the only dir Next serves 
 - Pixel-art look: Press Start 2P heading font, JetBrains Mono body, near-square corners, 8px pixel grid background, chunky offset shadows, dither patterns, blinking sprite
 - Colours: deep navy background, amber primary, mint secondary, magenta accent. Basic light palette exists, linked by class.
 - Landing page: minimal - header nav, sprite, title, tagline, 2 buttons.
-- Dashboard: collapsible icon-mode sidebar (Overview, Canvas, Palettes, Gallery, Settings; Canvas has "NEW" badge), header with user menu, overview with placeholder stat cards + empty-state panel.
+- Dashboard: collapsible icon-mode sidebar (Overview, Canvas, Split & Rigging, Palettes, Gallery, Settings; Canvas has "NEW" badge), header with user menu, overview with placeholder stat cards + empty-state panel.
 
 ## DB Schema - See prisma/schema.prisma
 
@@ -107,6 +113,13 @@ Fields: prompt, size 16/32/64, palette PICO-8 / SWEETIE-16 / Custom, project, cr
 Result panel: real sprite via img with image-rendering: pixelated, plus a "PixelLab" / "Mock" badge and the PixelLab usage when the API reports it; data URLs print as "data:image/png" instead of the whole string. Generate reads "Generating..." while pending. 502 -> "Generation failed, credits not charged, try again" and the prompt stays.
 EXPORT row under the result panel (never while pending): Download PNG / Download Sprite Sheet / Download JSON -> window.location to /api/export/[assetId]?format=... Uses the fresh result, or latestAsset (newest stored asset via getLatestExportableAsset) on page load; hint "{size}x{size} · {palette} · free, no credits".
 
+## UI - Split & Rigging (Phase 2.5 Step 1)
+
+Route /dashboard/split (sidebar link "Split & Rigging", ScissorsIcon). Server page loads getLatestSplitAsset (newest real data:image/ asset for the dev user, else newest mock asset) and renders components/dashboard/split-editor.tsx. Empty state: "Generate a character first" + link to /dashboard/canvas.
+Editor (client, Canvas only): square responsive checkerboard stage with pixelated canvas, 13 draggable joint handles (pointer events = mouse + touch, clamped 0-100%, label on hover/selected, z-index selected), joint list beside preview (percent values, click to select, Reset button), SVG bone lines, toggles Show bones / Show mask / Show original (mask off by default, bones + original on), mask legend with part names + pixel counts, 6 part thumbnails (full-canvas transparent PNG data URLs, checkerboard), [Download Parts ZIP].
+Flow: preview -> place joints -> toggle Show mask (colored overlay) + bones -> confirm -> Download Parts ZIP. Free, no credits, no PixelLab call, no AI, no DB writes; joints state only in browser (TODO persist Rig in DB later). Step 2 AI inpaint to complete parts is NOT built.
+ZIP: "{slug}-{size}x{size}-parts.zip" = head.png, torso.png, arm_left.png, arm_right.png, leg_left.png, leg_right.png + rig.json (shape and pivots above). Mock SVG assets also work in the editor (drawn into a size x size canvas).
+
 ## Character Reference - For All Future Generations
 
 Main character: white hair boy, blue lightning power.
@@ -117,7 +130,8 @@ Style Lock: same palette, same outfit, same style for all assets.
 
 ## Roadmap
 
-Phase 1 MVP (1 week) - 7/7 DONE: Setup, DB, Generate page, Credits, Enhance with AI (Claude prompt rewrite), image API (PixelLab PixFlux + mock fallback), Post-processing (nearest resize + palette quantise), Export PNG + Sprite Sheet + JSON. NEXT: Phase 2 Animation, then Phase 2.5 Split & Rigging
+Phase 1 MVP (1 week) - 7/7 DONE: Setup, DB, Generate page, Credits, Enhance with AI (Claude prompt rewrite), image API (PixelLab PixFlux + mock fallback), Post-processing (nearest resize + palette quantise), Export PNG + Sprite Sheet + JSON. NEXT: Phase 2.5 Split & Rigging Step 2 (optional AI inpaint + persist rig) and Phase 2 Animation
+Phase 2.5 Split & Rigging: Step 1 DONE - manual Mixamo-style joints, nearest-bone mask, 6 part thumbnails, parts ZIP (6 PNG + rig.json), client-only, free, no AI. Step 2 TODO (optional): AI inpaint to complete parts + persist rig in DB.
 Phase 2 Animation (2 weeks): PixelLab API, Auto-Rig, Presets Idle/Walk/Run/Attack/Hurt/Death, Canvas Preview Play/Pause/FPS, 4 & 8 directions, Export GIF + Sprite Sheet for Godot/Unity
 Phase 3 Tilesets & VFX (2 weeks): Wang tiles 16x16/32x32, Map Editor, Backgrounds side-scroller/top-down/parallax, VFX Fire/Lightning/Explosion/Slash, Items + UI sword/potion/health bar/buttons
 Phase 4 Style Lock & Editor (2 weeks): Style Lock reference image, Palette Manager PICO-8/SWEETIE-16/Custom, Pixel Editor draw/erase/fill/onion skin, Inpainting, Aseprite Plugin + MCP for Claude Code / Cursor
@@ -138,6 +152,7 @@ Phase 5 Business & Launch (1 week): Pricing Free 40 gen / Pro $12 = 2000 gen / S
 11. `db:*` scripts must keep using scripts/prisma-env.mjs (Prisma 6.19 ignores config datasource.url and does not read .env). Do not replace them with bare `prisma ...` calls.
 12. NEVER spend PixelLab generations without the user's explicit permission. Every real `generatePixelArt` call costs 1 subscription generation (trial: 40 total, 11 left on 2026-12-18). For UI / flow checks use the existing stored rows (Asset.imageUrl data URLs + Generation.model="pixellab-pixflux") or run with `PIXELLAB_API_KEY` unset so the mock path is used. If a real call is authorized, do exactly the number asked for, then report `GET /v2/balance` and record the new balance + date here. The export route is free and does not count under this rule.
 13. Post-processing stays a pure pipeline in lib/post-process.ts (resize -> quantise -> encode); do not rasterise the mock SVG or flatten transparency. sharp is a real dependency now - do not swap it for a hand-rolled PNG encoder.
+14. Split & Rigging Step 1 is client-only (Canvas + lib/split-mask.ts, fflate for ZIP): keep lib/split-mask.ts pure and client-safe (no server imports, no DOM globals in the mask/cut functions), no server image processing, no credits, no DB writes, no PixelLab calls. Do NOT build AI part completion / inpainting (Step 2) without an explicit request.
 
 ## Verify Commands
 
@@ -156,3 +171,5 @@ curl -s -X POST localhost:3000/api/enhance-prompt -H "content-type: application/
 curl -s -X POST localhost:3000/api/generate/character -H "content-type: application/json" -d '{"prompt":"white hair boy","size":32,"palette":"PICO-8"}'
 
 # free, no PixelLab call: curl -s -o out.png "localhost:3000/api/export/<assetId>?format=png"
+
+# Split & Rigging is free, client-only, no PixelLab call: open http://localhost:3000/dashboard/split (uses the newest stored asset; Download Parts ZIP runs in the browser)

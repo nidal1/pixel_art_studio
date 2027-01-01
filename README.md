@@ -20,6 +20,7 @@ TypeScript, Tailwind CSS v4 and shadcn/ui.
 | Prettier     | 3       | With `prettier-plugin-tailwindcss`               |
 | Prisma       | 6       | SQLite locally, any Prisma datasource later      |
 | sharp        | 0.35    | Post-processing + PNG encoding (server only)     |
+| fflate       | 0.8     | Client-side ZIP for the Split & Rigging export   |
 
 ## Getting started
 
@@ -213,6 +214,73 @@ The JSON `provider` / `model` are derived from the stored asset:
 `pixellab` / `pixellab-pixflux` for real PixFlux images, `mock` / `mock` for
 placeholder assets.
 
+### Split & Rigging (Step 1 - manual, free, no AI)
+
+`/dashboard/split` (sidebar: **Split & Rigging**) splits the newest stored
+character sprite into body parts for rigging in Godot, Unity or Aseprite:
+
+- **Free and local**: everything happens in the browser with Canvas. No
+  credits, no PixelLab calls, no AI, and no database writes - joint positions
+  live in React state only for now (TODO later: persist a Rig in the DB).
+- **Source sprite**: the server page loads the newest real generated sprite
+  (`getLatestSplitAsset` in `lib/queries.ts`, falling back to the newest mock
+  asset). With nothing stored it shows **Generate a character first** with a
+  link to `/dashboard/canvas`.
+- **Mixamo-style joints**: 13 draggable points over a pixelated, checkerboard
+  preview. Drag with mouse or touch; coordinates are clamped to 0-100% of the
+  canvas. Defaults (front T-pose, % of canvas): `neck` (50,28),
+  `shoulder_left` (35,32), `shoulder_right` (65,32), `elbow_left` (22,45),
+  `elbow_right` (78,45), `wrist_left` (12,58), `wrist_right` (88,58),
+  `hips` (50,55), `knee_left` (42,75), `knee_right` (58,75),
+  `ankle_left` (42,95), `ankle_right` (58,95), `head_top` (50,5). The joint
+  list beside the preview has a **Reset** button; labels show on hover or when
+  selected.
+- **Bones**: lines for `head_top-neck`, `neck-shoulder_left/right`,
+  `shoulder-elbow-wrist` on both sides, `neck-hips`, and `hips-knee-ankle` on
+  both sides.
+- **Toggles**: **Show bones**, **Show mask**, **Show original**.
+- **Mask algorithm** (`lib/split-mask.ts`, pure and client-safe): every opaque
+  pixel (`alpha > 10`) is assigned to the part whose bone segment is nearest
+  (point-to-segment distance); transparent pixels stay unassigned. Parts:
+  `head` (`head_top-neck`), `torso` (`neck-hips`), `arm_left` /
+  `arm_right` (`shoulder-elbow` + `elbow-wrist`), `leg_left` / `leg_right`
+  (`hips-knee` + `knee-ankle`). The mask preview overlays each part with a
+  distinct translucent colour and a legend with pixel counts.
+- **Parts preview**: 6 full-canvas transparent PNG thumbnails
+  (`head`, `torso`, `arm_left`, `arm_right`, `leg_left`, `leg_right`).
+- **Holes are expected**: the nearest-bone cut leaves gaps along some edges;
+  fix them manually in Aseprite or Godot. AI completion of the parts
+  (inpainting) is Step 2 and is not built yet.
+- **Download Parts ZIP**: `{slug}-{size}x{size}-parts.zip` contains
+  `head.png`, `torso.png`, `arm_left.png`, `arm_right.png`, `leg_left.png`,
+  `leg_right.png` (each exact original size, transparent, only that part) and
+  `rig.json`:
+
+  ```json
+  {
+    "character": "white hair boy with",
+    "size": 32,
+    "palette": "PICO-8",
+    "assetId": "...",
+    "joints": { "neck": { "x": 16, "y": 9 }, "...": { "x": 0, "y": 0 } },
+    "bones": [{ "from": "head_top", "to": "neck", "part": "head" }],
+    "parts": [
+      { "name": "head", "file": "head.png", "pivot": { "x": 16, "y": 9 } }
+    ],
+    "createdAt": "2026-12-18T00:00:00.000Z"
+  }
+  ```
+
+  Joints are integer pixels (`0..size-1`). Pivots: `head` = `neck`,
+  `torso` = `hips`, `arm_left` = `shoulder_left`, `arm_right` =
+  `shoulder_right`, `leg_left` = hips offset to the knee side
+  (`{ x: knee_left.x, y: hips.y }`), `leg_right` = `{ x: knee_right.x, y: hips.y }`.
+
+Code: `app/(dashboard)/dashboard/split/page.tsx` (server page),
+`components/dashboard/split-editor.tsx` (client editor), `lib/split-mask.ts`
+(mask engine + `rig.json` builder) and `getLatestSplitAsset` in
+`lib/queries.ts`. ZIP creation uses `fflate` (MIT).
+
 ## Project structure
 
 ```
@@ -229,6 +297,7 @@ app/
     dashboard/
       page.tsx            Overview (live counts + credits)
       canvas/page.tsx     Generate-character form
+      split/page.tsx      Split & Rigging: manual joints, mask, parts ZIP (free)
       palettes/page.tsx
       gallery/page.tsx
       settings/page.tsx   Theme switcher
@@ -241,7 +310,7 @@ public/
   placeholder-sprite.svg  Mock image returned by the generate API
 components/
   ui/                     shadcn/ui primitives
-  dashboard/              Sidebar, header, page chrome, generate form
+  dashboard/              Sidebar, header, page chrome, generate form, split editor
   pixel-sprite.tsx        CSS-grid sprite
   theme-provider.tsx      Class-based dark/light/system theme
   theme-toggle.tsx
@@ -254,11 +323,12 @@ lib/
   prisma.ts               PrismaClient singleton
   generation.ts           Generation flow: provider call, post-processing, credits, DB writes
   post-process.ts         sharp pipeline: nearest resize, palette quantise, PNG, spritesheet (server only)
+  split-mask.ts           Pure client-safe split mask engine: joints, nearest-bone mask, cutPart, rig.json
   character-options.ts    Sizes/palettes shared with the client form
   pixellab-config.ts      PixelLab key + endpoint config (server only)
   pixellab.ts             PixFlux client: request, errors, base64 (server only)
   credits.ts              Credit costs and the dev user id
-  queries.ts              Read helpers for server components (incl. getLatestExportableAsset)
+  queries.ts              Read helpers for server components (incl. getLatestExportableAsset, getLatestSplitAsset)
   placeholder-sprite.tsx  Inline SVG sprite shown for mock assets
 scripts/
   prisma-env.mjs          db:* wrapper: loads .env, absolutises the SQLite URL

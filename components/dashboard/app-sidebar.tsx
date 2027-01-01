@@ -6,6 +6,7 @@ import {
   FrameIcon,
   LayoutGridIcon,
   PaletteIcon,
+  ScissorsIcon,
   SettingsIcon,
   SparklesIcon,
   type LucideIcon,
@@ -39,6 +40,11 @@ type NavItem = {
 const NAV_MAIN: NavItem[] = [
   { title: "Overview", href: "/dashboard", icon: LayoutGridIcon },
   { title: "Canvas", href: "/dashboard/canvas", icon: FrameIcon, badge: "NEW" },
+  {
+    title: "Split & Rigging",
+    href: "/dashboard/split",
+    icon: ScissorsIcon,
+  },
   { title: "Palettes", href: "/dashboard/palettes", icon: PaletteIcon },
   { title: "Gallery", href: "/dashboard/gallery", icon: SparklesIcon },
 ];
