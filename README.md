@@ -239,6 +239,30 @@ character sprite into body parts for rigging in Godot, Unity or Aseprite:
   `shoulder-elbow-wrist` on both sides, `neck-hips`, and `hips-knee-ankle` on
   both sides.
 - **Toggles**: **Show bones**, **Show mask**, **Show original**.
+- **Optional zoom** (checkbox **Enable zoom**, off by default): when on, shows
+  `-` / `+` / **Fit** controls with `Fit`, `100%`, `150%`, `200%`, `300%`,
+  `400%` levels and Ctrl/Cmd + wheel zooming over the preview. Off: preview
+  stays at Fit exactly as before, controls are hidden, Ctrl/Cmd + wheel is
+  ignored, and unchecking resets zoom to Fit. Zoom only scales the preview
+  plane and never changes joint positions, mask counts or `rig.json`.
+- **Optional mirroring** (checkbox **Mirror joints**, off by default): when
+  on, dragging a `*_left` / `*_right` joint mirrors its partner
+  (`x = 100 - x`, same `y`); center joints (`neck`, `hips`, `head_top`) lock
+  `x = 50%`; **Flip horizontal** becomes enabled and the **Flipped** badge
+  appears after a flip. Flipping mirrors the actual sprite pixels, mask,
+  preview, part thumbnails and ZIP PNGs horizontally (in addition to the
+  joints and pivots): left/right limb pixel counts swap (`arm_left` ↔
+  `arm_right`, `leg_left` ↔ `leg_right`; `head` and `torso` counts stay).
+  Every PNG in the flipped ZIP is a horizontal mirror of an original PNG:
+  `head.png` / `torso.png` mirror their originals, while `arm_left.png` is the
+  mirror of the original `arm_right.png` (and vice versa, same for the legs),
+  so the flipped sprite is the exact mirror image with the same filenames,
+  canvas size and part totals. Flipping back restores the original pixels,
+  joints, counts and ZIP PNGs byte-for-byte (`rig.json` differs only in
+  `createdAt`). The stored asset and database are never modified. Off: joints
+  drag freely again; unchecking
+  mirroring does not move any joint back, and the Flipped badge stays until
+  you flip back.
 - **Mask algorithm** (`lib/split-mask.ts`, pure and client-safe): every opaque
   pixel (`alpha > 10`) is assigned to the part whose bone segment is nearest
   (point-to-segment distance); transparent pixels stay unassigned. Parts:
