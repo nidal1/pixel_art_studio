@@ -327,25 +327,49 @@ export type SpriteSheetResult = {
 /**
  * Build a horizontal sprite sheet from post-processed frames: frames are laid
  * out in one row with no padding and no overlap, width = frameSize * count.
- * Right now there is exactly one frame - the layout is already what animation
- * frames will use in Phase 2.
+ *
+ * Accepts either one RgbaImage (the original single-frame caller; with
+ * `frameCount` it repeats that frame, so existing behaviour is unchanged) or
+ * an array of same-sized square frames for animation export.
  */
 export async function buildSpriteSheet(
-  frame: RgbaImage,
+  frameOrFrames: RgbaImage | RgbaImage[],
   options: { frameCount?: number } = {},
 ): Promise<SpriteSheetResult> {
-  const frameCount = Math.max(1, Math.floor(options.frameCount ?? 1));
-  const frameSize = frame.width;
+  const inputFrames = Array.isArray(frameOrFrames)
+    ? frameOrFrames
+    : [frameOrFrames];
 
-  if (frame.width !== frame.height) {
-    throw new PostProcessError("Sprite sheet frames must be square.");
+  if (inputFrames.length === 0) {
+    throw new PostProcessError("Sprite sheet requires at least one frame.");
   }
 
+  const first = inputFrames[0];
+  const frameSize = first.width;
+
+  for (const frame of inputFrames) {
+    if (frame.width !== frame.height) {
+      throw new PostProcessError("Sprite sheet frames must be square.");
+    }
+    if (frame.width !== frameSize || frame.height !== first.height) {
+      throw new PostProcessError("Sprite sheet frames must be the same size.");
+    }
+  }
+
+  const frameCount = Math.max(
+    1,
+    Math.floor(options.frameCount ?? inputFrames.length),
+  );
   const width = frameSize * frameCount;
-  const sheet = Buffer.alloc(frame.data.length * frameCount);
+  const frameBytes = first.data.length;
+  const sheet = Buffer.alloc(frameBytes * frameCount);
 
   for (let index = 0; index < frameCount; index += 1) {
-    frame.data.copy(sheet, index * frame.data.length);
+    const source =
+      inputFrames.length === 1
+        ? first
+        : inputFrames[index % inputFrames.length];
+    source.data.copy(sheet, index * frameBytes);
   }
 
   const png = await encodePng({ data: sheet, width, height: frameSize });

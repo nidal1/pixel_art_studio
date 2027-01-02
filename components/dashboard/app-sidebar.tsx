@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  FilmIcon,
   FrameIcon,
   LayoutGridIcon,
   PaletteIcon,
@@ -45,6 +46,7 @@ const NAV_MAIN: NavItem[] = [
     href: "/dashboard/split",
     icon: ScissorsIcon,
   },
+  { title: "Animate", href: "/dashboard/animate", icon: FilmIcon },
   { title: "Palettes", href: "/dashboard/palettes", icon: PaletteIcon },
   { title: "Gallery", href: "/dashboard/gallery", icon: SparklesIcon },
 ];

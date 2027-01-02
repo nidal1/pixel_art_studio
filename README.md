@@ -59,8 +59,10 @@ npm run db:studio     # prisma studio - browse the data in a browser UI
 ```
 
 Models: `User` → `Project` → `Character` → `Asset`, plus `Generation` records each
-call made through the API (`model: pixellab-pixflux` or `mock`). The client is a
-singleton (`lib/prisma.ts`) so hot reload doesn't open a new connection per request.
+call made through the API (`model: pixellab-pixflux` or `mock`) and `Animation`
+rows (4-frame animation metadata, frames JSON, source asset, provider/model,
+optional one-to-one `Generation`). The client is a singleton (`lib/prisma.ts`) so
+hot reload doesn't open a new connection per request.
 
 There is no auth yet: every request is attributed to the seeded
 `dev@pixellab.local` user (`CREDITS.devUserEmail` in `lib/credits.ts`), so run
@@ -178,7 +180,9 @@ isolation:
 - `postProcessPng` - decode -> resize -> quantise -> encode, returns the PNG
   bytes plus the processed `RgbaImage`.
 - `buildSpriteSheet` - lay frames out in a single row with no padding
-  (`width = frameSize * frameCount`), one frame for now, ready for animation.
+  (`width = frameSize * count`). Accepts one `RgbaImage` (existing single-frame
+  callers behave identically, with `frameCount` repeating it) or an array of
+  same-sized square frames for animation export.
 
 It is wired into `lib/generation.ts` _before_ the credit transaction, so a
 pipeline failure returns `500` `Image processing failed, credits not charged`
@@ -303,7 +307,73 @@ character sprite into body parts for rigging in Godot, Unity or Aseprite:
 Code: `app/(dashboard)/dashboard/split/page.tsx` (server page),
 `components/dashboard/split-editor.tsx` (client editor), `lib/split-mask.ts`
 (mask engine + `rig.json` builder) and `getLatestSplitAsset` in
-`lib/queries.ts`. ZIP creation uses `fflate` (MIT).
+`lib/queries.ts`. ZIP creation uses `fflate` (MIT). Split Step 2 (AI inpaint /
+persist rig) is **Todo Later** and not built.
+
+### Animation (Phase 2 - Slice 0 mock only)
+
+`/dashboard/animate` (sidebar: **Animate**) turns the newest real stored raster
+sprite (`data:image/...`; no mock fallback, empty state **Generate a character
+first** → `/dashboard/canvas`) into a 4-frame animation. **Slice 0 is mock
+only:** even when `PIXELLAB_API_KEY` is set, every run uses the mock provider
+and never calls PixelLab or checks its balance.
+
+- **Actions:** Idle / Walk / Run / Attack. Shared labels and motion prompt
+  defaults live in `lib/animation-options.ts` (e.g. idle `idle, in place, side
+view, facing right`, attack `attack, casting lightning forward, side view,
+facing right`). **Frames:** fixed at 4 (`ANIMATION_FRAME_COUNT`). **FPS:**
+  select 4 / 6 / 8 / 12, default 8. **Direction:** read-only "From source
+  sprite" (`Animation.direction = "side"`).
+- **Mock frames:** four `{ "type": "mock", "index": 0..3 }` descriptors stored
+  in `Animation.framesJson`; preview, frame strip and player render the existing
+  `/placeholder-sprite.svg` with a per-frame bob offset so Play/Pause visibly
+  moves. No rasterisation of the mock SVG, no PixelLab call, `provider: "mock"`,
+  `model: "mock"`.
+- **Credits:** 2 app credits per animation (`CREDITS.animationCost`); charged
+  only after validation succeeds, inside one transaction with the `Generation`
+  row (`model: "mock"`, `cost: 2`, `status: "done"`, `prompt: action`) and the
+  `Animation` row. Any validation failure (400/404/402/503) writes no rows and
+  charges nothing. Mock runs cost the same 2 credits as real runs will.
+- **UI player:** Play/Pause button, 4-thumbnail frame strip with the current
+  frame highlighted, click a thumbnail to scrub (pauses on that frame), label
+  `4 frames · 8 FPS`, **Mock** badge, credits left.
+- **API:**
+  - `POST /api/generate/animation` - body `{ action, fps?, sourceAssetId? }`.
+    Returns `201` `{ animationId, generationId, sourceAssetId, characterId,
+action, frameCount, fps, direction, size, palette, provider: "mock",
+model: "mock", frames: [{ type: "mock", index }], creditsLeft }`.
+    Errors: `400` invalid action/fps/source, `402` not enough credits, `404`
+    unknown/missing source asset, `503` unseeded DB, `500` unexpected.
+  - `GET /api/export/animation/[animationId]?format=json|spritesheet|gif` -
+    free, `force-dynamic`, dev-user scoped. `json` works for mock and returns
+    `{ character, size, palette, animation, frames, fps, direction, provider,
+model, frameWidth, frameHeight, sheetWidth, sheetHeight,
+frameRects: [{ index, x, y, w, h, delayMs }], createdAt }` with
+    `delayMs = round(1000 / fps)`. `spritesheet` / `gif` return `400`
+    `Export requires a real generated animation` for mock animations. UI export
+    buttons: **Download JSON** enabled; **Download Sprite Sheet** / **Download
+    GIF** disabled with a hint for mock.
+- **Roadmap:**
+  - **Slice 0 (DONE):** mock vertical slice - DB `Animation`, options/credits,
+    mock service + POST route, `/dashboard/animate` UI/player, mock JSON export,
+    sidebar link.
+  - **Slice 1 (later, requires explicit permission):** real PixelLab
+    `POST https://api.pixellab.ai/v2/animate-with-text-v3` with the stored
+    source PNG + action prompt, 4 frames, `no_background: true`, poll
+    `GET /background-jobs/{job_id}` (30–180s), post-process frames
+    (`postProcessPng`), credit only after success. No real call in Slice 0.
+  - **Slice 2 (later):** sprite sheet + GIF export from real frames (add a
+    small GIF encoder dependency), palette/transparency verification.
+  - **Slice 3 (later):** 8 frames, extra actions, direction options / fallback
+    (`animate-pixminimax` with explicit direction/view).
+  - **Slice 4 (later):** rig-driven `animate-with-skeleton-v3` after Split rig
+    persistence; Split Step 2 (AI inpaint) remains **Todo Later**.
+
+Code: `app/(dashboard)/dashboard/animate/page.tsx`,
+`components/dashboard/animate-editor.tsx`, `lib/animation-options.ts`,
+`lib/animation.ts`, `lib/credits.ts` (`animationCost: 2`),
+`lib/queries.ts` (`getLatestAnimatableAsset`), `app/api/generate/animation/route.ts`,
+`app/api/export/animation/[animationId]/route.ts`.
 
 ## Project structure
 
@@ -322,19 +392,22 @@ app/
       page.tsx            Overview (live counts + credits)
       canvas/page.tsx     Generate-character form
       split/page.tsx      Split & Rigging: manual joints, mask, parts ZIP (free)
+      animate/page.tsx    Animation: 4-frame mock player + JSON export (Slice 0)
       palettes/page.tsx
       gallery/page.tsx
       settings/page.tsx   Theme switcher
   api/
     health/route.ts       GET /api/health
     generate/character/route.ts  POST /api/generate/character (PixelLab or mock)
+    generate/animation/route.ts  POST /api/generate/animation (Slice 0 mock only)
     enhance-prompt/route.ts      POST /api/enhance-prompt (Claude, free)
     export/[assetId]/route.ts    GET /api/export/[assetId]?format=png|spritesheet|json (free)
+    export/animation/[animationId]/route.ts  GET animation JSON / future spritesheet+GIF (free)
 public/
   placeholder-sprite.svg  Mock image returned by the generate API
 components/
   ui/                     shadcn/ui primitives
-  dashboard/              Sidebar, header, page chrome, generate form, split editor
+  dashboard/              Sidebar, header, page chrome, generate form, split editor, animate editor
   pixel-sprite.tsx        CSS-grid sprite
   theme-provider.tsx      Class-based dark/light/system theme
   theme-toggle.tsx
@@ -348,11 +421,13 @@ lib/
   generation.ts           Generation flow: provider call, post-processing, credits, DB writes
   post-process.ts         sharp pipeline: nearest resize, palette quantise, PNG, spritesheet (server only)
   split-mask.ts           Pure client-safe split mask engine: joints, nearest-bone mask, cutPart, rig.json
+  animation-options.ts    Shared animation actions/prompts, frame count, FPS options, mock frame type
+  animation.ts            Animation service: validation, credits, mock frames, Generation + Animation transaction
   character-options.ts    Sizes/palettes shared with the client form
   pixellab-config.ts      PixelLab key + endpoint config (server only)
   pixellab.ts             PixFlux client: request, errors, base64 (server only)
   credits.ts              Credit costs and the dev user id
-  queries.ts              Read helpers for server components (incl. getLatestExportableAsset, getLatestSplitAsset)
+  queries.ts              Read helpers for server components (incl. getLatestExportableAsset, getLatestSplitAsset, getLatestAnimatableAsset)
   placeholder-sprite.tsx  Inline SVG sprite shown for mock assets
 scripts/
   prisma-env.mjs          db:* wrapper: loads .env, absolutises the SQLite URL

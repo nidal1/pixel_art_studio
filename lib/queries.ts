@@ -102,6 +102,37 @@ export async function getLatestSplitAsset(): Promise<SplitSourceAsset | null> {
   };
 }
 
+/**
+ * Source sprite for the Animate page (read-only). Unlike Split, animation
+ * requires a real raster asset (`data:image/...`), so there is no mock
+ * fallback: returns null when no real generated sprite is stored yet.
+ */
+export async function getLatestAnimatableAsset(): Promise<SplitSourceAsset | null> {
+  const asset = await prisma.asset.findFirst({
+    where: {
+      character: { project: { user: { email: DEV_USER_EMAIL } } },
+      imageUrl: { startsWith: "data:image/" },
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      imageUrl: true,
+      character: { select: { name: true, size: true, palette: true } },
+    },
+  });
+
+  if (!asset || !asset.character || !asset.imageUrl) return null;
+
+  return {
+    assetId: asset.id,
+    imageUrl: asset.imageUrl,
+    provider: "pixellab",
+    size: asset.character.size,
+    palette: asset.character.palette,
+    characterName: asset.character.name,
+  };
+}
+
 export async function getDevUserSummary() {
   const user = await prisma.user.findUnique({
     where: { email: DEV_USER_EMAIL },
